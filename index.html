@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ЖК «Арай-3» — Астана, Әлімхан Ермеков, 1/1А</title>
+<meta name="claude:search" content="Интерактивный 3D-облёт жилого дома: башня медленно вращается, можно выбрать этаж и посмотреть его планировку с площадями квартир, а также двор и подземный паркинг. Тёмный архитектурный стиль, день и вечер меняются по текущему времени. Цифровой двойник жилого комплекса, похож на сайт-презентацию новостройки.">
+<meta name="description" content="Цифровой двойник ЖК «Арай-3»: облёт дома, выбор этажа, двор, паркинг −1. Освещение — по текущему времени Астаны.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Manrope:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- загрузка -->
+<div id="loader">
+  <div class="loader-mark">
+    <div class="loader-title">Арай<span>·</span>3</div>
+    <div class="loader-sub">Астана · Әлімхан Ермеков, 1/1А</div>
+    <div class="loader-bar"><i id="loader-fill"></i></div>
+    <div class="loader-pct" id="loader-pct">0%</div>
+  </div>
+</div>
+
+<!-- сцена облёта -->
+<main id="stage" aria-label="3D-облёт дома: дом медленно поворачивается; наведите на этаж или двор и нажмите">
+  <canvas id="view"></canvas>
+  <div id="tip" role="status"><b></b><span></span></div>
+</main>
+
+<!-- шапка -->
+<header id="top">
+  <a class="brand" href="#" data-go="home">
+    <span class="brand-name">Арай<span>·</span>3</span>
+    <span class="brand-addr">Астана · Әлімхан Ермеков, 1/1А</span>
+  </a>
+  <nav id="nav">
+    <a href="#" data-go="home" class="on">Облёт</a>
+    <a href="#floor-8" data-go="floor-8">Этажи</a>
+    <a href="#yard" data-go="yard">Двор</a>
+    <a href="#parking" data-go="parking">Паркинг −1</a>
+    <a href="#entry" data-go="entry">Въезд</a>
+    <a href="#lobby" data-go="lobby">Вход</a>
+  </nav>
+  <div class="clock">
+    <span id="clock-t">--:--</span>
+    <span class="clock-l">в Астане</span>
+    <div class="dn" role="group" aria-label="Освещение">
+      <button data-light="auto" class="on" title="По текущему времени Астаны">Сейчас</button>
+      <button data-light="day">День</button>
+      <button data-light="night">Вечер</button>
+    </div>
+  </div>
+</header>
+
+<!-- список этажей -->
+<aside id="floors" aria-label="Этажи">
+  <div class="fl-h">Этаж</div>
+  <ol id="fl-list"></ol>
+  <div class="fl-sep"></div>
+  <button class="fl-park" data-go="parking">−1<small>паркинг</small></button>
+</aside>
+
+<!-- подпись сцены -->
+<section id="caption">
+  <h1>Цифровой двойник дома</h1>
+  <p>16 этажей, закрытый двор на кровле подиума и паркинг −1. Нажмите на этаж или двор, и камера подлетит к нему.</p>
+  <small>Карта окрестностей: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></small>
+</section>
+
+<!-- этаж -->
+<section id="floor" class="page" aria-hidden="true">
+  <button class="back" data-go="home"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>К облёту</button>
+  <div class="floor-grid">
+    <div class="floor-info">
+      <div class="eyebrow">Башня · <span id="f-kind">типовой этаж</span></div>
+      <h2><span id="f-num">8</span><small>этаж</small></h2>
+      <dl class="facts">
+        <div><dt>Отметка пола</dt><dd id="f-z">+27,6 м</dd></div>
+        <div><dt>Высота этажа</dt><dd id="f-h">3,2 м</dd></div>
+        <div><dt id="f-wl">Окна</dt><dd id="f-win">на 4 стороны</dd></div>
+      </dl>
+      <p class="note" id="f-note">Планировки квартир появятся, когда будут загружены поэтажные планы. Сейчас показан контур этажа по модели.</p>
+      <div class="apts" id="f-apts"></div>
+      <div class="f-nav">
+        <button id="f-up" aria-label="Этаж выше"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button>
+        <button id="f-down" aria-label="Этаж ниже"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+      </div>
+      <div class="locator"><canvas id="f-loc"></canvas><span>Положение этажа на фасаде</span></div>
+    </div>
+    <div class="floor-plan"><svg id="plan" viewBox="-25 -25 50 50" aria-label="План этажа"></svg>
+      <div class="apt-card" id="f-card" aria-live="polite"></div></div>
+  </div>
+</section>
+
+<!-- сцены: двор, въезд, вход, паркинг -->
+<section id="scene" class="page" aria-hidden="true">
+  <div class="scene-img"><img id="sc-a" alt=""><img id="sc-b" alt=""></div>
+  <button class="back" data-go="home"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>К облёту</button>
+  <div class="scene-card">
+    <div class="eyebrow" id="sc-eyebrow">Подиум · отметка +5,4 м</div>
+    <h2 id="sc-title">Двор</h2>
+    <p id="sc-text"></p>
+    <div class="sc-thumbs" id="sc-thumbs"></div>
+    <button class="sc-plan" id="sc-plan" hidden>Схема мест</button>
+  </div>
+  <div class="park-plan" id="park" hidden>
+    <div class="pp-head"><b>Паркинг −1</b><span id="pp-info">Наведите на место</span><button id="pp-close" aria-label="Закрыть схему">×</button></div>
+    <svg id="pp-svg"></svg>
+  </div>
+</section>
+
+<div id="veil"></div>
+<script src="js/orbit.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
