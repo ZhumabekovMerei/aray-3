@@ -124,6 +124,7 @@ body.away #floors{transform:translate(16px,-50%)}
 .sc-thumbs button{width:112px;flex:0 1 112px;min-width:0;aspect-ratio:16/9;background-size:cover;background-position:center;border:1px solid var(--line);border-radius:2px;opacity:.6;transition:opacity .5s,border-color .5s}
 .sc-thumbs button.on,.sc-thumbs button:hover{opacity:1;border-color:var(--gold)}
 .sc-plan{align-self:flex-start;padding:11px 20px;border:1px solid var(--gold);border-radius:2px;font-size:13px;letter-spacing:.06em;transition:background .4s}
+.sc-note{font-size:12px;line-height:1.4;color:rgba(242,234,217,.72)}
 .sc-plan:hover{background:rgba(201,164,106,.18)}
 
 .park-plan{position:absolute;z-index:6;right:40px;top:112px;bottom:40px;width:min(760px,52vw);display:flex;flex-direction:column;
@@ -224,6 +225,7 @@ body.away #floors{transform:translate(16px,-50%)}
   .floor-plan,.floor-plan.has-card{display:block;height:auto}
   #plan{display:block;height:auto;aspect-ratio:34.4/38.9}
   .locator canvas{width:100%}
+  .scene-img::after{background:linear-gradient(0deg,rgba(8,8,10,.9) 0%,rgba(8,8,10,.74) 32%,rgba(8,8,10,.3) 50%,transparent 62%,transparent 80%,rgba(8,8,10,.7) 100%)}
   .scene-card{left:18px;right:18px;bottom:22px;max-width:none}
   .scene-card h2{font-size:44px}
   .park-plan{left:10px;right:10px;top:142px;bottom:14px;width:auto}

@@ -382,8 +382,8 @@ function locator(n) {
 }
 
 /* ---------- сцены: двор, въезд, вход, паркинг */
-let scImgs = [$("#sc-a"), $("#sc-b")], scI = 0, curScene = null, curView = 0;
-const viewSrc = v => `img/views/${v}_${mixTo > 0.5 && v !== "Кам_Паркинг-1" ? "night" : "day"}.webp`;
+let scImgs = [$("#sc-a"), $("#sc-b")], scI = 0, viewTok = 0, curScene = null, curView = 0;
+const viewSrc = v => `img/views/${v}_${mixTo > 0.5 && v !== "Кам_Паркинг-1" ? "night" : "day"}.webp?v=2`;
 function preload(r) { if (SCENES[r]) { const i = new Image(); i.src = viewSrc(SCENES[r].views[0]); } }
 function showScene(r, viewIdx = 0) {
   const S = SCENES[r]; curScene = r;
@@ -396,13 +396,14 @@ function showScene(r, viewIdx = 0) {
   setView(viewIdx, true);
 }
 async function setView(i, first) {
-  const S = SCENES[curScene]; curView = i;
+  const S = SCENES[curScene], tok = ++viewTok; curView = i;
   document.querySelectorAll("#sc-thumbs button").forEach((b, j) => b.classList.toggle("on", j === i));
   const next = scImgs[scI ^= 1], prevI = scImgs[scI ^ 1];
   next.classList.remove("on", "drift"); next.src = viewSrc(S.views[i]);
   try { await next.decode(); } catch (e) {}
+  if (tok !== viewTok) return;                       // пока кадр грузился, выбрали другой
   next.style.zIndex = 2; prevI.style.zIndex = 1;
-  requestAnimationFrame(() => { next.classList.add("on"); setTimeout(() => next.classList.add("drift"), 2400); setTimeout(() => prevI.classList.remove("on", "drift"), 1700); });
+  requestAnimationFrame(() => { if (tok !== viewTok) return; next.classList.add("on"); setTimeout(() => { if (tok === viewTok) next.classList.add("drift"); }, 2400); setTimeout(() => { if (tok === viewTok) prevI.classList.remove("on", "drift"); }, 1700); });
 }
 function refreshScene() { document.querySelectorAll("#sc-thumbs button").forEach((b, i) => b.style.backgroundImage = `url("${viewSrc(SCENES[curScene].views[i])}")`); setView(curView); }
 $("#sc-plan").onclick = () => { const p = $("#park"); p.hidden = false; parkPlan(); requestAnimationFrame(() => p.classList.add("on")); };
