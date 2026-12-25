@@ -2,7 +2,6 @@
    здесь — управление, подсказки, переходы и страницы (этаж, двор, въезд, вход, паркинг). */
 (() => {
 "use strict";
-const N = 60;                                      // кадров облёта
 const ZONE = {20: "yard", 21: "parking", 22: "entry", 23: "lobby"};
 const ZNAME = {20: ["Двор", "на кровле подиума · +5,4 м"], 21: ["Паркинг −1", "41 место · въезд по пандусу"],
                22: ["Въезд и шлагбаум", "гостевая парковка · 22 места"], 23: ["Парадный вход", "портик с гербом"]};
@@ -19,11 +18,10 @@ const SCENES = {
 const $ = s => document.querySelector(s);
 const stage = $("#stage"), tip = $("#tip");
 let M = null, O = null, PL = null;                  // model.json, движок облёта, планировки (data/plans.json)
-let f = 0, vel = 0, idleT = 0, hov = 0, hovList = 0, route = "home", busy = false;
-let mix = 0, mixTo = 0, lightMode = "auto", intro = null, pointerIn = false;
+let idleT = 0, hov = 0, hovList = 0, route = "home", busy = false;
+let mixTo = 0, lightMode = "auto", intro = null, pointerIn = false;
 let hold = false, hl = 0, ha = 0, push = 0, aim = null;           // подсветка (что и насколько), наезд камеры и его цель
-const DPR_MAX = Math.min(window.devicePixelRatio || 1, 1.5);
-let dpr = DPR_MAX, W = innerWidth, H = innerHeight, half = false, lastDraw = 0;
+let W = innerWidth, H = innerHeight;
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /* ---------- загрузка */
@@ -32,21 +30,19 @@ async function boot() {
   M = await (await fetch("data/model.json")).json();
   PL = await pl;
   buildFloorList();
-  const o = M.orbit; O = Orbit($("#view"), {n: o.n, a0: o.a0, r: o.r, h: o.h, lens: o.lens, center: o.center});
-  await O.load(p => { const t = Math.round(p * 100) + "%"; $("#loader-fill").style.width = t; $("#loader-pct").textContent = t; });
-  setLight("auto", true);
-  if (!REDUCED && !location.hash) intro = {t: 0, from: -8, dur: 6.5};
-  f = intro ? intro.from : 0;
-  requestAnimationFrame(tick); setTimeout(() => $("#loader").classList.add("done"), 250);
+  const o = M.orbit; O = Orbit($("#cam"), $("#view"), {n: o.n, a0: o.a0, r: o.r, h: o.h, lens: o.lens, center: o.center});
+  if (!REDUCED && !location.hash) { intro = {t: 0, dur: 6.5}; push = .34; aim = [0, 0, 40]; }
+  await O.load(setName(), p => { const t = Math.round(p * 100) + "%"; $("#loader-fill").style.width = t; $("#loader-pct").textContent = t; });      // дальше видео докачивается само, по ходу показа
+  prev = performance.now(); requestAnimationFrame(tick); setTimeout(() => $("#loader").classList.add("done"), 250);
   onRoute();
 }
 addEventListener("resize", () => { W = innerWidth; H = innerHeight; });
-const wrap = k => ((k % N) + N) % N;
+const setName = () => mixTo > .5 ? "night" : "day";
 
 /* ---------- что под курсором */
 function idAt(px, py) {
-  const c = O.cover(W, H), m = O.ids[wrap(Math.round(f))]; if (!m) return 0;
-  const x = Math.floor((px - c.x) / c.s / 2), y = Math.floor((py - c.y) / c.s / 2);
+  const c = O.cover(W, H), m = O.ids(); if (!m) { O.need(); return 0; }
+  const x = Math.floor((px - c.x) / c.s), y = Math.floor((py - c.y) / c.s);
   if (x < 0 || y < 0 || x >= O.MW || y >= O.MH) return 0;
   const id = m[y * O.MW + x];
   return (id >= 1 && id <= 16) || ZONE[id] ? id : 0;
@@ -55,27 +51,17 @@ const AIM = {yard: [-1, 38, 6], parking: [37, -2, 3], entry: [6, -29, 1.5], lobb
 function aimOf(r) { if (r.startsWith("floor-")) { const fl = M.floors[+r.split("-")[1] - 1]; return [0, 0, (fl.z0 + fl.z1) / 2]; } return AIM[r]; }
 
 /* ---------- цикл */
-let prev = performance.now(), last = prev, slow = 16, lastDrop = prev + 4000;
-document.addEventListener("visibilitychange", () => { slow = 16; lastDrop = performance.now(); });
+let prev = performance.now();
 const ease = u => u < .5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
 function tick(now) {
-  const dt = Math.min(0.05, (now - prev) / 1000), f0 = f; prev = now;
-  if (now - last < 150) slow += ((now - last) - slow) * .04; last = now;                                    // слабая видеокарта: чуть снижаем чёткость, чтобы движение осталось плавным
-  if (slow > 30 && now - lastDrop > 3000) { if (dpr > 1) dpr = Math.max(1, dpr * .8); else half = true; lastDrop = now; }   // слабый компьютер: ниже чёткость, потом 30 кадров/с
-  let seen = route === "home" || busy;                // на страницах облёт закрыт — не тратим видеокарту
-  if (intro) {                                       // вступление: камера отъезжает от дома и останавливается у входа
-    intro.t += dt; const u = Math.min(1, intro.t / intro.dur), e = 1 - Math.pow(1 - u, 3);
-    f = intro.from * (1 - e); push = .42 * (1 - ease(u)); aim = [0, 0, 40]; if (u >= 1) { intro = null; push = 0; idleT = 0; f = 0; }
-  } else if (!hold && route === "home" && !busy) {
-    idleT += dt;
-    if (idleT > 1.5 && !hovList && !hov && !REDUCED) f += dt * 0.34 * Math.min(1, (idleT - 1.5) / 3);   // медленный самоповорот направо
-    else { idleT = Math.min(idleT, 1.5); const r = Math.round(f); f += (r - f) * Math.min(1, dt * 2.6); if (Math.abs(r - f) < .0012) f = r; }   // под курсором мягко встаём на чёткий кадр
-  }
-  mix += (mixTo - mix) * Math.min(1, dt * 1.5); if (Math.abs(mixTo - mix) < .002) mix = mixTo;
+  const dt = Math.min(0.05, (now - prev) / 1000); prev = now;
+  if (intro) { intro.t += dt; const u = Math.min(1, intro.t / intro.dur); push = .34 * (1 - ease(u)); if (u >= 1) { intro = null; push = 0; } }      // вступление: камера отъезжает, дом уже поворачивается
+  idleT += dt; if (hov || hovList) idleT = 0;
+  O.run(!hold && !REDUCED && route === "home" && !busy && !hov && !hovList && (!!intro || idleT > .9 || !O.stopped()));      // под курсором дом мягко останавливается, потом едет дальше
+  O.light(setName());
   const want = busy || route !== "home" ? 0 : hovList || hov;                         // подсветка плавно гаснет и загорается
-  if (want !== hl && ha > .01) ha -= ha * Math.min(1, dt * 11); else { if (want !== hl) { hl = want; ha = 0; } ha += ((hl ? 1 : 0) - ha) * Math.min(1, dt * 6); }
-  if (half && !busy && now - lastDraw < 30) seen = false; else if (seen) lastDraw = now;
-  if (seen) O.render({f, mix, mixTo, hl, ha, push, aim, speed: dt ? (f - f0) / dt : 0}, W, H, dpr);
+  if (want !== hl && ha > .01) ha -= ha * Math.min(1, dt * 11); else { if (want !== hl) { hl = want; ha = 0; } if (!hl || O.stopped()) ha += ((hl ? 1 : 0) - ha) * Math.min(1, dt * 6); }
+  O.render({hl, ha, push, aim}, W, H);
   if (lastPt && route === "home" && !busy) { const id = idAt(lastPt[0], lastPt[1]); if (id !== hov) setHover(id); }
   requestAnimationFrame(tick);
 }
@@ -150,7 +136,7 @@ async function onRoute() {
   const r = ROUTE(location.hash.replace("#", "") || "home");
   if (busy) { pending = r; return; }
   if (r === route) return;
-  busy = true; setHover(0); lastPt = null; vel = 0;
+  busy = true; setHover(0); lastPt = null;
   document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("on", a.dataset.go === r || (r.startsWith("floor") && a.dataset.go.startsWith("floor"))));
   const was = route; route = r;
   if (r === "home") {
@@ -367,11 +353,10 @@ function drawPlan(n) {
 
 /* мини-кадр: где этот этаж на фасаде */
 function locator(n) {
-  const c = $("#f-loc"), x = c.getContext("2d"), k = wrap(Math.round(f));
+  const c = $("#f-loc"), x = c.getContext("2d"), src = O.still(), m = O.ids(), MW = O.MW, MH = O.MH;
   c.width = 640; c.height = 360;
-  const src = O.lowImg[mix > 0.5 ? "night" : "day"][k], MW = O.MW, MH = O.MH; if (!src) return;
+  if (!m || !O.stopped() || !src || src.complete === false) { O.need(); setTimeout(() => { if (route === `floor-${n}`) locator(n); }, 200); return; }
   x.drawImage(src, 0, 0, 640, 360);
-  const m = O.ids[k]; if (!m) return;
   const img = x.getImageData(0, 0, 640, 360), d = img.data;
   for (let yy = 0; yy < 360; yy++) for (let xx = 0; xx < 640; xx++) {
     const id = m[Math.floor(yy * MH / 360) * MW + Math.floor(xx * MW / 640)], p = (yy * 640 + xx) * 4;
@@ -445,16 +430,15 @@ function tickClock() {
   const d = astanaNow(); $("#clock-t").textContent = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   if (lightMode === "auto") mixTo = sunAlt(d) < -2 ? 1 : 0;
 }
-function setLight(m, instant) {
+function setLight(m) {
   lightMode = m; document.querySelectorAll(".dn button").forEach(b => b.classList.toggle("on", b.dataset.light === m));
   if (m === "day") mixTo = 0; else if (m === "night") mixTo = 1; else tickClock();
-  if (instant) mix = mixTo;
   if (curScene && route === curScene) refreshScene();
-  if (route.startsWith("floor-")) { mix = mixTo; locator(curFloor); }
+  if (route.startsWith("floor-")) setTimeout(() => locator(curFloor), 1400);
 }
 document.querySelectorAll(".dn button").forEach(b => b.onclick = () => setLight(b.dataset.light));
 setInterval(tickClock, 15000); tickClock();
-window.ARAY = {state: () => ({f, vel, mix, mixTo, route, busy, hov, ha, push, sun: sunAlt(astanaNow()), dpr, slow, hi: O.loaded()}), setF: v => { f = v; vel = 0; idleT = -1e9; intro = null; push = 0; hold = true; }, free: () => { hold = false; idleT = 0; }};      // для проверки из консоли
+window.ARAY = {state: () => ({mixTo, route, busy, hov, hl, ha, push, idleT, ...O.info()}), seek: k => { hold = true; intro = null; push = 0; return O.seek(k); }, free: () => { hold = false; idleT = 9; }};      // для проверки из консоли
 
 boot().catch(e => { console.error(e); $("#loader-pct").textContent = "Не удалось загрузить облёт: " + e.message; });
 })();

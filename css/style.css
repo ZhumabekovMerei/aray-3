@@ -25,7 +25,9 @@ a{color:inherit;text-decoration:none}
 #stage{position:fixed;inset:0;cursor:default;touch-action:none;transform-origin:50% 50%;will-change:transform,filter}
 #stage.drag{cursor:grabbing}
 #stage.over{cursor:pointer}
-#view{position:absolute;inset:0;width:100%;height:100%;display:block}
+#cam{position:absolute;inset:0;transform-origin:0 0;will-change:transform;background:50% 50%/cover no-repeat}
+#cam video,#view{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:cover;pointer-events:none}
+#view{opacity:0}
 #stage::after{content:"";position:absolute;inset:0;pointer-events:none;
   background:linear-gradient(180deg,rgba(8,7,6,.78) 0,rgba(8,7,6,.35) 11%,rgba(8,7,6,0) 24%,rgba(8,7,6,0) 62%,rgba(8,7,6,.62) 100%),
              linear-gradient(90deg,rgba(8,7,6,.45) 0,rgba(8,7,6,0) 30%,rgba(8,7,6,0) 82%,rgba(8,7,6,.35) 100%)}
