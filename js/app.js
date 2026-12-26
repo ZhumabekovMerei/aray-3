@@ -26,13 +26,12 @@ const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /* ---------- загрузка */
 async function boot() {
+  O = Orbit($("#cam"), $("#view"), {});                                              // видео начинает скачиваться сразу, не дожидаясь остальных данных
+  const move = !REDUCED && !location.hash, ready = O.load(setName(), p => { const t = Math.round(p * 100) + "%"; $("#loader-fill").style.width = t; $("#loader-pct").textContent = t; }, move);
   const pl = fetch("data/plans.json").then(r => r.ok ? r.json() : null).catch(() => null);
-  M = await (await fetch("data/model.json")).json();
-  PL = await pl;
-  buildFloorList();
-  const o = M.orbit; O = Orbit($("#cam"), $("#view"), {n: o.n, a0: o.a0, r: o.r, h: o.h, lens: o.lens, center: o.center});
-  if (!REDUCED && !location.hash) { intro = {t: 0, dur: 6.5}; push = .34; aim = [0, 0, 40]; }
-  await O.load(setName(), p => { const t = Math.round(p * 100) + "%"; $("#loader-fill").style.width = t; $("#loader-pct").textContent = t; });      // дальше видео докачивается само, по ходу показа
+  M = await (await fetch("data/model.json")).json(); PL = await pl;
+  buildFloorList(); const o = M.orbit; O.set({a0: o.a0, r: o.r, h: o.h, lens: o.lens, center: o.center});
+  await ready; if (move) { intro = {t: 0, dur: 6.5}; push = .34; aim = [0, 0, 40]; }
   prev = performance.now(); requestAnimationFrame(tick); setTimeout(() => $("#loader").classList.add("done"), 250);
   onRoute();
 }
@@ -40,8 +39,8 @@ addEventListener("resize", () => { W = innerWidth; H = innerHeight; });
 const setName = () => mixTo > .5 ? "night" : "day";
 
 /* ---------- что под курсором */
-function idAt(px, py) {
-  const c = O.cover(W, H), m = O.ids(); if (!m) { O.need(); return 0; }
+function idAt(px, py, m = O.ids()) {
+  const c = O.cover(W, H); if (!m) { O.need(); return 0; }
   const x = Math.floor((px - c.x) / c.s), y = Math.floor((py - c.y) / c.s);
   if (x < 0 || y < 0 || x >= O.MW || y >= O.MH) return 0;
   const id = m[y * O.MW + x];
@@ -80,7 +79,9 @@ stage.addEventListener("pointermove", e => {
 stage.addEventListener("pointerup", e => {
   if (!downAt || route !== "home" || busy) return;
   const tap = Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) < 10; downAt = null;
-  if (tap) { const id = idAt(e.clientX, e.clientY); if (id) open(id); }
+  if (!tap) return; const x = e.clientX, y = e.clientY;
+  if (O.ids()) { const id = idAt(x, y); if (id) open(id); }
+  else O.need().then(m => { const id = m ? idAt(x, y, m) : 0; if (id && route === "home" && !busy) open(id); });      // первое касание: карта этажей этого кадра ещё не скачана — дожидаемся, а не теряем нажатие
 });
 stage.addEventListener("pointercancel", () => { downAt = null; });
 stage.addEventListener("pointerleave", () => { lastPt = null; setHover(0); });
