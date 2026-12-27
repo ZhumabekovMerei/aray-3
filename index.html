@@ -8,11 +8,11 @@
 <meta name="description" content="Цифровой двойник ЖК «Арай-3»: облёт дома, выбор этажа, двор, паркинг −1. Освещение — по текущему времени Астаны.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Manrope:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Manrope:wght@400;500;600&display=swap" rel="stylesheet" id="gfonts" media="print" onload="this.media='all'">
 <link rel="preload" href="data/model.json" as="fetch" crossorigin>
-<link rel="preload" href="js/orbit.js?v=15" as="script">
-<link rel="preload" href="js/app.js?v=7" as="script">
-<link rel="stylesheet" href="css/style.css?v=5">
+<link rel="preload" href="js/orbit.js?v=19" as="script">
+<link rel="preload" href="js/app.js?v=16" as="script">
+<link rel="stylesheet" href="css/style.css?v=12">
 </head>
 <body>
 
@@ -68,7 +68,7 @@
 <!-- подпись сцены -->
 <section id="caption">
   <h1>Цифровой двойник дома</h1>
-  <p>16 этажей, закрытый двор на кровле подиума и паркинг −1. Нажмите на этаж или двор, и камера подлетит к нему.</p>
+  <p>16 этажей, закрытый двор на кровле подиума и паркинг −1. Наведите мышку на дом, и он остановится. Нажмите на этаж или двор, чтобы попасть внутрь.</p>
   <small>Карта окрестностей: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></small>
 </section>
 
@@ -85,6 +85,7 @@
         <div><dt id="f-wl">Окна</dt><dd id="f-win">на 4 стороны</dd></div>
       </dl>
       <p class="note" id="f-note">Планировки квартир появятся, когда будут загружены поэтажные планы. Сейчас показан контур этажа по модели.</p>
+      <a class="f-hall" id="f-hall" hidden><i></i><span><b>Войти на этаж</b>Холл, лифты и двери квартир</span></a>
       <div class="apts" id="f-apts"></div>
       <div class="f-nav">
         <button id="f-up" aria-label="Этаж выше"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button>
@@ -115,8 +116,18 @@
   </div>
 </section>
 
-<div id="veil"></div>
-<script src="js/orbit.js?v=15"></script>
-<script src="js/app.js?v=7"></script>
+<!-- холл этажа и двери квартир -->
+<section id="hall" class="page" aria-hidden="true">
+  <div class="hw"></div>
+  <a class="back hback" href="#floor-3"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg><span>К плану этажа</span></a>
+  <div class="hcard" aria-live="polite"></div>
+  <nav class="hstrip" aria-label="Квартиры и этажи"></nav>
+</section>
+
+<svg id="lift" aria-hidden="true"><polygon/><polygon/></svg>
+<script src="js/orbit.js?v=19"></script>
+<script src="js/pano.js?v=2"></script>
+<script src="js/hall.js?v=8"></script>
+<script src="js/app.js?v=16"></script>
 </body>
 </html>

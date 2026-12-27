@@ -17,22 +17,31 @@ const SCENES = {
 };
 const $ = s => document.querySelector(s);
 const stage = $("#stage"), tip = $("#tip");
-let M = null, O = null, PL = null;                  // model.json, движок облёта, планировки (data/plans.json)
+let M = null, O = null, PL = null, HD = null, HL = null, wantApt = null;                  // model.json, движок облёта, планировки (data/plans.json)
 let idleT = 0, hov = 0, hovList = 0, route = "home", busy = false;
 let mixTo = 0, lightMode = "auto", intro = null, pointerIn = false;
 let hold = false, hl = 0, ha = 0, push = 0, aim = null;           // подсветка (что и насколько), наезд камеры и его цель
 let W = innerWidth, H = innerHeight;
+/* Слабый компьютер: мало ядер или памяти (или просьба экономить трафик). Берём видео 1600×900, обзор 360° полегче и убираем размытие под панелями */
+const LITE = (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4 || !!(navigator.connection || {}).saveData, setLite = () => document.documentElement.classList.add("lite"); if (LITE) setLite();
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/* ---------- загрузка */
+/* ---------- загрузка: заставка ждёт шрифты, чёткое видео и данные, чтобы ничего не «допрыгивало» на глазах */
+const fonts = Promise.race([new Promise(r => { const l = $("#gfonts"); if (!l || l.media === "all") r(); else { l.addEventListener("load", r); l.addEventListener("error", r); } })
+  .then(() => Promise.all(['600 56px "Cormorant Garamond"', '500 44px "Cormorant Garamond"', '400 14px Manrope', '600 14px Manrope'].map(f => document.fonts.load(f, "Арай Aray 3")))).catch(() => {}), new Promise(r => setTimeout(r, 3500))])
+  .then(() => document.body.classList.add("fonts"));
 async function boot() {
-  O = Orbit($("#cam"), $("#view"), {});                                              // видео начинает скачиваться сразу, не дожидаясь остальных данных
+  O = Orbit($("#cam"), $("#view"), {lite: LITE, weak: setLite});                                              // видео начинает скачиваться сразу, не дожидаясь остальных данных
   const move = !REDUCED && !location.hash, ready = O.load(setName(), p => { const t = Math.round(p * 100) + "%"; $("#loader-fill").style.width = t; $("#loader-pct").textContent = t; }, move);
   const pl = fetch("data/plans.json").then(r => r.ok ? r.json() : null).catch(() => null);
+  const hd = fetch("data/halls.json").then(r => r.ok ? r.json() : null).catch(() => null);
   M = await (await fetch("data/model.json")).json(); PL = await pl;
+  HD = await hd; if (HD) HL = Hall($("#hall"), HD, {go, lite: LITE, apt: (n, i) => { const t = planType(n); return t && t.apts[i]; }, want: i => { wantApt = i; }});
   buildFloorList(); const o = M.orbit; O.set({a0: o.a0, r: o.r, h: o.h, lens: o.lens, center: o.center});
-  await ready; if (move) { intro = {t: 0, dur: 6.5}; push = .34; aim = [0, 0, 40]; }
-  prev = performance.now(); requestAnimationFrame(tick); setTimeout(() => $("#loader").classList.add("done"), 250);
+  await Promise.all([ready, fonts]); if (move) { intro = {t: 0, dur: 5.5}; push = .15; aim = [0, 0, 32]; }
+  const first = ROUTE(location.hash.replace("#", "") || "home");                      // открыли сразу страницу этажа, холла или двора — показываем её без пролёта, но уже загруженной
+  if (first !== "home") { route = first; aim = aimOf(first); push = FAR; document.body.classList.add("away"); navOn(first); await preload(first); showPage(first); await wait(150); }
+  prev = performance.now(); requestAnimationFrame(tick); await wait(120); $("#loader").classList.add("done"); document.body.classList.add("ready");
   onRoute();
 }
 addEventListener("resize", () => { W = innerWidth; H = innerHeight; });
@@ -40,28 +49,43 @@ const setName = () => mixTo > .5 ? "night" : "day";
 
 /* ---------- что под курсором */
 function idAt(px, py, m = O.ids()) {
-  const c = O.cover(W, H); if (!m) { O.need(); return 0; }
-  const x = Math.floor((px - c.x) / c.s), y = Math.floor((py - c.y) / c.s);
+  if (!m) { O.need(); return 0; }
+  const [x, y] = O.point(px, py, W, H).map(Math.floor);
   if (x < 0 || y < 0 || x >= O.MW || y >= O.MH) return 0;
   const id = m[y * O.MW + x];
   return (id >= 1 && id <= 16) || ZONE[id] ? id : 0;
 }
+/* Дом под мышкой? Пока он едет, сверяемся не с картой этажей (её надо скачать), а с силуэтом башни и двора из модели — ответ мгновенный, и дом останавливается сразу */
+let over = false, boxes = null;
+function hull(P) {
+  P.sort((a, b) => a[0] - b[0] || a[1] - b[1]); const half = L => { const h = []; for (const p of L) { while (h.length > 1 && (h[h.length - 1][0] - h[h.length - 2][0]) * (p[1] - h[h.length - 2][1]) - (h[h.length - 1][1] - h[h.length - 2][1]) * (p[0] - h[h.length - 2][0]) <= 0) h.pop(); h.push(p); } h.pop(); return h; };
+  return [...half(P), ...half([...P].reverse())];
+}
+function overHouse(x, y) {
+  if (!boxes) {
+    const T = M.tower, a = T.W / 2 + T.EP, b = T.D / 2 + T.CO, top = M.floors[15].z1, box = (P, z0, z1) => P.flatMap(p => [[p[0], p[1], z0], [p[0], p[1], z1]]);
+    boxes = [box([[-a, -b], [a, -b], [a, b], [-a, b]], 0, top), box(M.parking.deck, 0, 5.4), box([[-14, -36], [24, -36], [24, -14], [-14, -14]], 0, .5)];
+  }
+  return boxes.some(B => { const h = hull(B.map(p => O.screen(p, W, H))), n = h.length; let ok = true;
+    for (let i = 0; i < n && ok; i++) { const p = h[i], q = h[(i + 1) % n], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; ok = ((q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0])) / l > -8; } return ok; });
+}
 const AIM = {yard: [-1, 38, 6], parking: [37, -2, 3], entry: [6, -29, 1.5], lobby: [0, -17, 3.5]};      // точки, к которым летит камера (м, оси модели)
-function aimOf(r) { if (r.startsWith("floor-")) { const fl = M.floors[+r.split("-")[1] - 1]; return [0, 0, (fl.z0 + fl.z1) / 2]; } return AIM[r]; }
+const hallOf = r => HL ? HL.floorOf(r) : 0;             // этаж, если это страница холла или квартиры
+function aimOf(r) { if (r.startsWith("floor-") || hallOf(r)) { const fl = M.floors[(hallOf(r) || +r.split("-")[1]) - 1]; return [0, 0, (fl.z0 + fl.z1) / 2]; } return AIM[r]; }
 
 /* ---------- цикл */
 let prev = performance.now();
-const ease = u => u < .5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
 function tick(now) {
   const dt = Math.min(0.05, (now - prev) / 1000); prev = now;
-  if (intro) { intro.t += dt; const u = Math.min(1, intro.t / intro.dur); push = .34 * (1 - ease(u)); if (u >= 1) { intro = null; push = 0; } }      // вступление: камера отъезжает, дом уже поворачивается
-  idleT += dt; if (hov || hovList) idleT = 0;
-  O.run(!hold && !REDUCED && route === "home" && !busy && !hov && !hovList && (!!intro || idleT > .9 || !O.stopped()));      // под курсором дом мягко останавливается, потом едет дальше
+  if (intro) { intro.t += dt; const u = Math.min(1, intro.t / intro.dur); push = .15 * (1 - glide(u)); if (u >= 1) { intro = null; push = 0; } }      // вступление: камера отъезжает, дом уже поворачивается
+  idleT += dt; if (hov || hovList || over) idleT = 0;
+  O.run(!hold && !REDUCED && route === "home" && !busy && !hov && !hovList && !over && (!!intro || idleT > .9 || !O.stopped()));      // под курсором дом мягко останавливается, потом едет дальше
   O.light(setName());
   const want = busy || route !== "home" ? 0 : hovList || hov;                         // подсветка плавно гаснет и загорается
   if (want !== hl && ha > .01) ha -= ha * Math.min(1, dt * 11); else { if (want !== hl) { hl = want; ha = 0; } if (!hl || O.stopped()) ha += ((hl ? 1 : 0) - ha) * Math.min(1, dt * 6); }
   O.render({hl, ha, push, aim}, W, H);
-  if (lastPt && route === "home" && !busy) { const id = idAt(lastPt[0], lastPt[1]); if (id !== hov) setHover(id); }
+  over = !!lastPt && route === "home" && !busy && overHouse(lastPt[0], lastPt[1]);
+  if (lastPt && route === "home" && !busy) { const id = O.stopped() ? idAt(lastPt[0], lastPt[1]) : 0; if (id !== hov) setHover(id); }
   requestAnimationFrame(tick);
 }
 
@@ -69,12 +93,11 @@ function tick(now) {
 let lastPt = null, downAt = null;
 stage.addEventListener("pointerdown", e => {
   if (route !== "home" || busy) return;
-  if (intro) { intro = null; push = 0; }
   downAt = [e.clientX, e.clientY];
 });
 stage.addEventListener("pointermove", e => {
   if (route !== "home" || busy || e.pointerType !== "mouse") return;
-  lastPt = [e.clientX, e.clientY]; setHover(idAt(e.clientX, e.clientY)); moveTip(e.clientX, e.clientY);
+  lastPt = [e.clientX, e.clientY]; moveTip(e.clientX, e.clientY);
 });
 stage.addEventListener("pointerup", e => {
   if (!downAt || route !== "home" || busy) return;
@@ -84,7 +107,7 @@ stage.addEventListener("pointerup", e => {
   else O.need().then(m => { const id = m ? idAt(x, y, m) : 0; if (id && route === "home" && !busy) open(id); });      // первое касание: карта этажей этого кадра ещё не скачана — дожидаемся, а не теряем нажатие
 });
 stage.addEventListener("pointercancel", () => { downAt = null; });
-stage.addEventListener("pointerleave", () => { lastPt = null; setHover(0); });
+stage.addEventListener("pointerleave", () => { lastPt = null; over = false; setHover(0); });
 
 function setHover(id) {
   if (id === hov) return; hov = id;
@@ -120,49 +143,78 @@ document.addEventListener("click", e => { const a = e.target.closest("[data-go]"
 addEventListener("hashchange", onRoute);
 function open(id) { go(id >= 20 ? ZONE[id] : `floor-${id}`); }
 
-/* «Проваливаемся»: камера настоящим движением летит к выбранной точке, в конце картинка мягко уходит в новую страницу */
+/* «Проваливаемся»: камера летит к выбранной точке. На этаж — его контур отрывается от дома, разворачивается к нам и ложится ровно в план; назад — складывается обратно в дом */
+const FAR = .72, glide = u => .5 - .5 * Math.cos(Math.PI * Math.min(1, Math.max(0, u)));
 let flight = 0;
-function fly(to, ms) {
-  const from = push, t0 = performance.now(), my = ++flight;
-  return new Promise(ok => { (function step(now) {
-    if (my !== flight) return ok();
-    const u = Math.min(1, Math.max(0, (now - t0) / ms)); push = from + (to - from) * ease(u);
-    const q = Math.max(0, (push - .45) / .55); stage.style.filter = q > .01 ? `blur(${(q * 9).toFixed(2)}px) brightness(${(1 - q * .45).toFixed(3)})` : "";
-    u < 1 ? requestAnimationFrame(step) : ok();
-  })(t0); });
+function anim(ms, f) { const t0 = performance.now(); return new Promise(ok => (function step() { const t = performance.now() - t0; f(Math.min(t, ms)); t < ms ? requestAnimationFrame(step) : ok(); })()); }
+function fly(to, ms) { const from = push, my = ++flight; return anim(ms, t => { if (my === flight) push = from + (to - from) * glide(t / ms); }); }
+const isFloor = r => r.startsWith("floor-"), pageOf = r => isFloor(r) ? $("#floor") : hallOf(r) ? $("#hall") : SCENES[r] ? $("#scene") : null;
+function lifter(n) {                                 // контур этажа n: u = 0 — на доме, u = 1 — в плане
+  const t = planType(n), fl = M.floors[n - 1], pts = t ? (t.slab || PL.slab).map(p => [p[0] - 12.3, 13.8 - p[1]]) : outline(n), off = t ? [12.3, 13.8] : [0, 0], [lo, hi] = $("#lift").children, mix = (a, b, u) => a + (b - a) * u;
+  return u => {
+    const K = $("#plan").getScreenCTM(); if (!K) return; const az = O.azimuth(), r = [-Math.sin(az), Math.cos(az)], f = [-Math.cos(az), -Math.sin(az)], az1 = az + Math.atan2(Math.sin(-Math.PI / 2 - az), Math.cos(-Math.PI / 2 - az));
+    const E = [K.a * off[0] + K.e, K.d * off[1] + K.f], a = mix(az, az1, u), sa = Math.sin(a), ca = Math.cos(a);
+    [[lo, fl.z0], [hi, fl.z1]].forEach(([el, z]) => {
+      const S = p => O.screen([p[0], p[1], z], W, H), C = S([0, 0]), k0 = (S([r[0] * 5, r[1] * 5])[0] - C[0]) / 5, y0 = (C[1] - S([f[0] * 5, f[1] * 5])[1]) / 5;
+      const k = Math.exp(mix(Math.log(k0), Math.log(K.a), u)), ky = k * mix(y0 / k0, 1, u), cx = mix(C[0], E[0], u), cy = mix(C[1], E[1], u);
+      el.setAttribute("points", pts.map(p => {
+        const s0 = S(p), dx = s0[0] - (C[0] + k0 * (r[0] * p[0] + r[1] * p[1])), dy = s0[1] - (C[1] - y0 * (f[0] * p[0] + f[1] * p[1]));      // перспектива дома, постепенно сходит на нет
+        return (cx + k * (-sa * p[0] + ca * p[1]) + dx * (1 - u)).toFixed(1) + "," + (cy + ky * (ca * p[0] + sa * p[1]) + dy * (1 - u)).toFixed(1);
+      }).join(" "));
+    });
+    lo.style.opacity = 1 - u;
+  };
 }
-const ROUTE = r => r === "home" || SCENES[r] || (/^floor-(\d+)$/.test(r) && +r.slice(6) >= 1 && +r.slice(6) <= 16) ? r : "home";
+async function unfold(n) {                           // дом → план этажа
+  const F = $("#floor"), L = $("#lift"); F.classList.add("wait"); F.querySelector(".floor-grid").scrollTop = 0; showFloor(n); const draw = lifter(n); let on = false;
+  draw(0); L.classList.add("on"); fly(FAR, 1900);
+  await anim(2000, t => { draw(glide((t - 420) / 1530)); if (!on && t > 520) { on = true; F.classList.add("on"); F.setAttribute("aria-hidden", "false"); } });
+  F.classList.remove("wait"); await wait(120); L.classList.remove("on"); await wait(380); locator(n);
+}
+async function fold(n) {                             // план этажа → дом
+  const F = $("#floor"), L = $("#lift"), draw = lifter(n); let off = false, ui = false;
+  draw(1); L.classList.add("on"); F.classList.add("wait"); await wait(260); fly(0, 2100);
+  await anim(1900, t => { draw(1 - glide((t - 60) / 1700)); if (!off && t > 120) { off = true; pageOff(); } if (!ui && t > 1150) { ui = true; document.body.classList.remove("away"); } });
+  L.classList.remove("on"); await wait(250); F.classList.remove("wait");
+}
+async function cross(was, r) {                       // страница → страница: новая проявляется поверх старой, без чёрной паузы
+  const a = pageOf(was), b = pageOf(r); if (a === b) { if (SCENES[r]) await swapScene(r); else showPage(r); return; }
+  showPage(r); b.style.zIndex = 8; const e = "cubic-bezier(.4,0,.2,1)";
+  if (!REDUCED) { a.animate([{transform: "none"}, {transform: hallOf(r) ? "scale(1.12)" : "scale(1.03)"}], {duration: 1000, easing: e}); if (b !== $("#hall")) b.animate([{transform: hallOf(was) ? "scale(.95)" : "scale(1.03)"}, {transform: "none"}], {duration: 1000, easing: e}); }
+  await wait(1000); a.style.transition = "none"; a.classList.remove("on"); a.setAttribute("aria-hidden", "true"); $("#park").classList.remove("on"); $("#park").hidden = true; b.style.zIndex = ""; a.getBoundingClientRect(); a.style.transition = "";
+}
+const ROUTE = r => r === "home" || SCENES[r] || hallOf(r) || (/^floor-(\d+)$/.test(r) && +r.slice(6) >= 1 && +r.slice(6) <= 16) ? r : "home";
+function navOn(r) { document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("on", a.dataset.go === r || ((isFloor(r) || hallOf(r)) && a.dataset.go.startsWith("floor")))); }
 async function onRoute() {
   if (!M || !O) return;
   const r = ROUTE(location.hash.replace("#", "") || "home");
   if (busy) { pending = r; return; }
   if (r === route) return;
-  busy = true; setHover(0); lastPt = null;
-  document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("on", a.dataset.go === r || (r.startsWith("floor") && a.dataset.go.startsWith("floor"))));
-  const was = route; route = r;
-  if (r === "home") {
-    aim = aimOf(was) || aim; pageOff(); document.body.classList.remove("away");
-    await wait(250); await fly(0, 2200);
-  } else if (was === "home") {
-    if (intro) { intro = null; push = 0; }
-    document.body.classList.add("away"); aim = aimOf(r); preload(r);
-    const z = fly(1, 2400); await wait(1650); showPage(r); await z; await wait(500);
-  } else {
-    const v = $("#veil"); preload(r); v.style.opacity = 1; await wait(900); pageOff(true); showPage(r); v.style.opacity = 0; await wait(600);
-    aim = aimOf(r); flight++; push = 1;
-  }
-  busy = false; idleT = 0;
+  busy = true; setHover(0); lastPt = null; over = false; navOn(r);
+  const was = route; route = r; const bar = setTimeout(() => document.body.classList.add("loading"), 400);
+  try {
+    if (r === "home") {
+      aim = aimOf(was) || aim;
+      if (isFloor(was) && !REDUCED) await fold(+was.slice(6));
+      else { pageOff(); setTimeout(() => document.body.classList.remove("away"), 700); await fly(0, REDUCED ? 1 : 2000); }
+    } else if (was === "home") {
+      if (intro) { intro = null; }
+      document.body.classList.add("away"); aim = aimOf(r); const got = preload(r);
+      if (isFloor(r) && !REDUCED) await unfold(+r.slice(6));
+      else { const z = fly(FAR, REDUCED ? 1 : 1900); await Promise.all([wait(REDUCED ? 0 : 750), got]); showPage(r); await Promise.all([z, wait(1100)]); }
+    } else { await preload(r); if (hallOf(was) && hallOf(r)) await HL.move(r); else await cross(was, r); aim = aimOf(r); flight++; push = FAR; }
+  } finally { clearTimeout(bar); document.body.classList.remove("loading"); busy = false; idleT = 0; }
   if (pending) { const p = pending; pending = null; if (p !== route) onRoute(); }
 }
 let pending = null;
 const wait = ms => new Promise(r => setTimeout(r, ms));
-function pageOff(instant) {
+function pageOff() {
   for (const p of document.querySelectorAll(".page")) { p.classList.remove("on"); p.setAttribute("aria-hidden", "true"); }
-  $("#park").classList.remove("on"); setTimeout(() => $("#park").hidden = true, instant ? 0 : 900);
+  $("#park").classList.remove("on"); setTimeout(() => $("#park").hidden = true, 900);
 }
 function showPage(r) {
-  if (r.startsWith("floor-")) { showFloor(Math.max(1, Math.min(16, +r.split("-")[1] || 8))); $("#floor").classList.add("on"); $("#floor").setAttribute("aria-hidden", "false"); }
-  else if (SCENES[r]) { showScene(r); $("#scene").classList.add("on"); $("#scene").setAttribute("aria-hidden", "false"); }
+  const p = pageOf(r); if (isFloor(r)) showFloor(+r.slice(6)); else if (hallOf(r)) HL.show(r); else showScene(r);
+  p.classList.add("on"); p.setAttribute("aria-hidden", "false");
 }
 
 /* ---------- этаж: контур по модели */
@@ -173,19 +225,22 @@ function showFloor(n, dir) {
     curFloor = n;
     $("#f-num").textContent = n;
     const t = planType(n), z = PL && PL.z[n];
-    $("#f-kind").textContent = n === 1 ? "первый этаж · вход" : n === 2 ? "квартиры и офис" : t && t.kind === "tech" ? "технический этаж" : fl.mansard ? "мансардный этаж" : "жилой этаж";
+    $("#f-kind").textContent = n === 1 ? "первый этаж · вход" : t && t.kind === "tech" ? "технический этаж" : fl.mansard ? "мансардный этаж" : "жилой этаж";
     $("#f-z").textContent = z != null ? `${z > 0 ? "+" : "±"}${z.toFixed(3).replace(".", ",")}` : `${fl.z0 > 0 ? "+" : ""}${fmt(fl.z0)} м`;
     $("#f-h").textContent = z != null && n < 15 ? (n === 1 ? "3,6 м" : "3,3 м") : `${fmt(fl.z1 - fl.z0)} м`;
     const res = t ? t.apts.filter(a => a.kind !== "office") : [];
     const kv = t && !t.kind;
     $("#f-wl").textContent = kv || (t && t.apts.length) ? "Квартир" : "Окна";
-    $("#f-win").textContent = kv || (t && t.apts.length) ? `${res.length}${t.apts.length > res.length ? " + офис" : ""}` : t && t.kind === "tech" ? "слуховые" : fl.mansard ? "круглые и слуховые окна" : "на 4 стороны";
+    $("#f-win").textContent = kv || (t && t.apts.length) ? `${res.length}` : t && t.kind === "tech" ? "слуховые" : fl.mansard ? "круглые и слуховые окна" : "на 4 стороны";
+    if (HD && HD.floors[n] && res.length === (t ? t.apts.length : 0)) { $("#f-wl").textContent = "Квартир"; $("#f-win").textContent = HD.floors[n].flats.length; }      // сколько дверей с номерами на самом деле
     $("#f-note").textContent = t && t.kind === "tech" ? "Технический этаж под кровлей: лестница, лифты и венткамеры."
       : t && t.kind === "empty" ? `Чертёж ${n} этажа пока не прислан — показаны стены, общие для этажей 3–14.`
+      : n === 6 ? "Планировка как на 3 этаже: отдельного листа для 6 этажа в чертежах нет. Наведите на квартиру — покажем комнаты и площади."
       : t ? "Наведите на квартиру — покажем комнаты и площади. План снят с рабочих чертежей, площади — по чертежу."
       : `Чертёж ${n} этажа пока не прислан. Показан контур этажа по модели.`;
     $("#f-up").disabled = n >= 16; $("#f-down").disabled = n <= 1;
-    plan(n); locator(n);
+    const hb = $("#f-hall"); hb.hidden = !(HD && HD.floors[n]); hb.href = "#hall-" + n; hb.querySelector("i").style.backgroundImage = hb.hidden ? "" : `url("img/halls/${n}_hall.webp?v=${HD.v}")`;
+    plan(n); if (!busy) locator(n); else setTimeout(() => { if (route === `floor-${n}` && !busy) locator(n); }, 2600);
   };
   if (!dir) return apply();
   const p = $("#plan"); p.classList.add(dir > 0 ? "swap-up" : "swap-down");
@@ -197,7 +252,7 @@ $("#f-up").onclick = () => curFloor < 16 && showFloor(curFloor + 1, 1);
 $("#f-down").onclick = () => curFloor > 1 && showFloor(curFloor - 1, -1);
 addEventListener("keydown", e => {
   if (route.startsWith("floor-")) { if (e.key === "ArrowUp") $("#f-up").click(); if (e.key === "ArrowDown") $("#f-down").click(); }
-  if (e.key === "Escape" && route !== "home") go("home");
+  if (e.key === "Escape" && route !== "home") go(hallOf(route) ? HL.back(route) : "home");
 });
 
 function outline(n) {                               // контур в осях модели (м), +Y — двор
@@ -271,7 +326,8 @@ function inset(P, d) {                              // сдвиг прямоуг
   });
 }
 const fa = v => v.toFixed(2).replace(".", ",");
-const aptKind = a => a.kind === "office" ? "Офис" : /^\d/.test(a.id) ? `${a.id[0]}-комнатная` : a.id;
+const aptKind = a => a.name ? a.name : a.kind === "office" ? "Офис" : /^\d/.test(a.id) ? `${a.id[0]}-комнатная` : a.id;
+const flatNo = (n, id) => { const f = HD && HD.floors[n]; return f ? f.flats.find(k => HD.flats[k].apt === id) || 0 : 0; };
 let selApt = -1;
 function drawPlan(n) {
   const t = planType(n), svg = $("#plan"), ns = "http://www.w3.org/2000/svg";
@@ -286,7 +342,7 @@ function drawPlan(n) {
   let k = 0;
   const room = (r, parent) => {
     const cls = "rm" + (r.k ? " " + r.k : "");
-    const p = el("path", {d: d(r.p), class: cls}, parent); p.style.animationDelay = (0.35 + k++ * 0.018) + "s";
+    const p = el("path", {d: d(r.p), class: cls}, parent); p.style.animationDelay = (0.05 + k++ * 0.012) + "s";
     if (r.k === "out") el("path", {d: d(r.p), class: "hatch"}, parent);
     const [x, y, rad] = r.c, nm = r.s || r.n;
     if (r.k === "open") return;
@@ -301,9 +357,9 @@ function drawPlan(n) {
   const gs = t.apts.map((a, i) => {
     const ga = el("g", {class: "apt" + (a.kind === "office" ? " office" : ""), "data-i": i}, g);
     a.rooms.forEach(r => room(r, ga));
-    const [x, y] = a.at, w = Math.max(2.1, a.id.length * 0.62 + 1.1), b = el("g", {class: "badge", transform: `translate(${x},${y})`}, ga);
+    const [x, y] = a.at, w = Math.max(2.1, (flatNo(n, i) ? 1 : a.id.length) * 0.62 + 1.1), b = el("g", {class: "badge", transform: `translate(${x},${y})`}, ga);
     el("rect", {x: -w / 2, y: -0.72, width: w, height: 1.44, rx: 0.72}, b);
-    el("text", {x: 0, y: 0.36, class: "bt"}, b).textContent = a.id;
+    el("text", {x: 0, y: 0.36, class: "bt"}, b).textContent = flatNo(n, i) || a.id;
     ga.onmouseenter = () => hiApt(i, true); ga.onmouseleave = () => hiApt(-1, true);
     ga.onclick = e => { e.stopPropagation(); hiApt(selApt === i ? -1 : i); };
     return ga;
@@ -323,11 +379,11 @@ function drawPlan(n) {
   const list = $("#f-apts"); list.innerHTML = "";
   t.apts.forEach((a, i) => {
     const b = document.createElement("button"); b.dataset.i = i;
-    b.innerHTML = `<b>${a.id}</b><span>${aptKind(a)}</span><em>${fa(a.total)} м²</em>`;
+    b.innerHTML = `<b>${flatNo(n, i) || a.id}</b><span>${flatNo(n, i) ? "кв. · " : ""}${aptKind(a)}</span><em>${fa(a.total)} м²</em>`;
     b.onmouseenter = () => hiApt(i, true); b.onmouseleave = () => hiApt(-1, true); b.onclick = () => hiApt(selApt === i ? -1 : i);
-    list.appendChild(b);
+    if (HD && HD.floors[n]) b.style.order = flatNo(n, i) || 999; list.appendChild(b);
   });
-  hiApt(-1);
+  const w0 = wantApt ?? -1; wantApt = null; hiApt(w0);
   function hiApt(i, hover) {
     if (!hover) selApt = i;
     const show = i >= 0 ? i : selApt;
@@ -338,12 +394,12 @@ function drawPlan(n) {
     let html;
     if (show < 0 && t.kind === "empty") html = `<div class="eyebrow">Планировка</div><h3>Нет чертежа</h3><p>Пришлите фото плана ${n} этажа — квартиры появятся здесь так же, как на соседних этажах.</p>`;
     else if (show < 0) html = t.kind === "tech" ? `<div class="eyebrow">Технический этаж</div><h3>+46,610</h3><ul>${t.common.filter(r => r.a).map(r => `<li><span>${r.n}</span><span>${fa(r.a)}</span></li>`).join("")}</ul><p>Над жилыми этажами: инженерное оборудование, выход на кровлю по лестнице.</p>`
-      : `<div class="eyebrow">Планировка</div><h3>Выберите квартиру</h3><p>Наведите курсор на квартиру на плане или в списке слева, нажмите — чтобы закрепить.</p><p>Отметки этажей: ${t.marks}</p>`;
+      : `<div class="eyebrow">Планировка</div><h3>Выберите квартиру</h3><p>Наведите курсор на квартиру на плане или в списке слева, нажмите — чтобы закрепить.</p><p>Отметки этажей: ${n === 6 ? "+16,800" : t.marks}</p>`;
     else {
-      const a = t.apts[show], rows = a.rooms.filter(r => r.a).sort((p, q) => (p.k === "out") - (q.k === "out")).map(r => `<li class="${r.k === "out" ? "o" : ""}"><span>${r.n}</span><span>${fa(r.a)}</span></li>`).join("");
-      html = `<div class="eyebrow">${a.kind === "office" ? "Коммерческое помещение" : "Квартира"}${/[а-я]/.test(a.id) ? " · тип " + a.id : ""}</div>
-      <h3>${aptKind(a)}</h3><div class="ar"><span><b>${fa(a.total)}</b> м² общая</span>${a.living ? `<span><b>${fa(a.living)}</b> м² жилая</span>` : ""}</div><ul>${rows}</ul>
-      ${a.kind === "office" ? "" : "<p>Лоджии и балконы входят в общую площадь с коэффициентом 0,5.</p>"}`;
+      const i = show, a = t.apts[show], rows = a.rooms.filter(r => r.a).sort((p, q) => (p.k === "out") - (q.k === "out")).map(r => `<li class="${r.k === "out" ? "o" : ""}"><span>${r.n}</span><span>${fa(r.a)}</span></li>`).join("");
+      html = `<div class="eyebrow">${a.kind === "office" ? (flatNo(n, i) ? "На чертеже — офис" : "Коммерческое помещение") : "Квартира"}${/[а-я]/.test(a.id) ? " · тип " + a.id : ""}</div>
+      <h3>${flatNo(n, i) ? "Квартира " + flatNo(n, i) : aptKind(a)}</h3><div class="ar"><span><b>${fa(a.total)}</b> м² общая</span>${a.living ? `<span><b>${fa(a.living)}</b> м² жилая</span>` : ""}</div><ul>${rows}</ul>
+      ${a.kind === "office" ? "" : "<p>Лоджии и балконы входят в общую площадь с коэффициентом 0,5.</p>"}${a.note ? `<p>${a.note}</p>` : ""}${flatNo(n, i) ? `<a class="hbtn" href="#flat-${flatNo(n, i)}">Подойти к двери</a>` : HD && HD.floors[n] ? "<p>Своей двери с номером на этаже нет: возможно, объединена с соседней квартирой.</p>" : ""}`;
     }
     if (card.dataset.k === String(show) + n) return;
     card.dataset.k = String(show) + n;
@@ -357,31 +413,31 @@ function locator(n) {
   const c = $("#f-loc"), x = c.getContext("2d"), src = O.still(), m = O.ids(), MW = O.MW, MH = O.MH;
   c.width = 640; c.height = 360;
   if (!m || !O.stopped() || !src || src.complete === false) { O.need(); setTimeout(() => { if (route === `floor-${n}`) locator(n); }, 200); return; }
-  x.drawImage(src, 0, 0, 640, 360);
-  const img = x.getImageData(0, 0, 640, 360), d = img.data;
-  for (let yy = 0; yy < 360; yy++) for (let xx = 0; xx < 640; xx++) {
-    const id = m[Math.floor(yy * MH / 360) * MW + Math.floor(xx * MW / 640)], p = (yy * 640 + xx) * 4;
-    if (id === n) { d[p] = d[p] * .3 + 232 * .7; d[p + 1] = d[p + 1] * .3 + 190 * .7; d[p + 2] = d[p + 2] * .3 + 120 * .7; }
-    else { d[p] *= .55; d[p + 1] *= .55; d[p + 2] *= .55; }
-  }
-  x.putImageData(img, 0, 0);
+  const k = document.createElement("canvas"); k.width = 640; k.height = 360; const kx = k.getContext("2d"), o = kx.createImageData(640, 360), d = new Uint32Array(o.data.buffer);      // маску кладём поверх кадра, сам кадр из видеокарты не читаем — без рывка
+  for (let yy = 0, p = 0; yy < 360; yy++) for (let xx = 0, r = Math.floor(yy * MH / 360) * MW; xx < 640; xx++, p++) d[p] = m[r + Math.floor(xx * MW / 640)] === n ? 0xB278BEE8 : 0x73000000;
+  kx.putImageData(o, 0, 0); x.drawImage(src, 0, 0, 640, 360); x.drawImage(k, 0, 0);
 }
 
 /* ---------- сцены: двор, въезд, вход, паркинг */
 let scImgs = [$("#sc-a"), $("#sc-b")], scI = 0, viewTok = 0, curScene = null, curView = 0;
 const viewSrc = v => `img/views/${v}_${mixTo > 0.5 && v !== "Кам_Паркинг-1" ? "night" : "day"}.webp?v=2`;
-function preload(r) { if (SCENES[r]) { const i = new Image(); i.src = viewSrc(SCENES[r].views[0]); } }
-function showScene(r, viewIdx = 0) {
+function preload(r) {                                // готово, когда картинка новой страницы скачана и раскодирована (ждём не дольше 6 с)
+  let p = null; if (hallOf(r)) p = HL.preload(r); else if (SCENES[r]) { const i = new Image(); i.src = viewSrc(SCENES[r].views[0]); p = i.decode().catch(() => {}); }
+  return Promise.race([p || Promise.resolve(), wait(6000)]);
+}
+async function swapScene(r) {                        // двор ↔ въезд ↔ вход: кадры сменяются наплывом, подпись — следом
+  const c = document.querySelector(".scene-card"); c.classList.add("hush"); $("#park").classList.remove("on"); await wait(300); $("#park").hidden = true; sceneText(r); setView(0); await wait(250); c.classList.remove("hush"); await wait(700);
+}
+function sceneText(r) {
   const S = SCENES[r]; curScene = r;
   $("#sc-eyebrow").textContent = S.eyebrow; $("#sc-title").textContent = S.title; $("#sc-text").textContent = S.text;
   const th = $("#sc-thumbs"); th.innerHTML = "";
   S.views.forEach((v, i) => { const b = document.createElement("button"); b.style.backgroundImage = `url("${viewSrc(v)}")`; b.title = "Сменить ракурс";
     b.onclick = () => setView(i); th.appendChild(b); });
   $("#sc-plan").hidden = !S.plan;
-  scImgs.forEach(i => { i.classList.remove("on", "drift"); });
-  setView(viewIdx, true);
 }
-async function setView(i, first) {
+function showScene(r) { sceneText(r); scImgs.forEach(i => i.classList.remove("on", "drift")); setView(0); }
+async function setView(i) {
   const S = SCENES[curScene], tok = ++viewTok; curView = i;
   document.querySelectorAll("#sc-thumbs button").forEach((b, j) => b.classList.toggle("on", j === i));
   const next = scImgs[scI ^= 1], prevI = scImgs[scI ^ 1];
