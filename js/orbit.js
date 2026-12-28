@@ -53,7 +53,7 @@ async function swap(b, ms, wait) {
   if (go) {
     const d = () => gap(a.currentTime * FPS, b.currentTime * FPS);      // на сколько кадров новое отстаёт
     if (d() > 45 || d() < -140) { b.currentTime = at(of(a) + 25); await once(b, "seeked", 1500); if (!live()) return false; }
-    while (d() < -1 && running && !a.paused) { await raf(); if (!live()) return false; }
+    for (const t = performance.now(); d() < -1 && running && !a.paused && performance.now() - t < 3500;) { await raf(); if (!live()) return false; }
     try { await b.play(); } catch (e) { return false; }
     for (const t = performance.now(); performance.now() - t < 2500 && Math.abs(d()) > .6;) { b.playbackRate = Math.max(.5, Math.min(1.8, rate * (1 + d() * .12))); await raf(); if (!live()) { b.pause(); return false; } }
     b.playbackRate = rate;
@@ -65,10 +65,10 @@ async function swap(b, ms, wait) {
   return true;
 }
 const MBIT_4 = {day: {lo: 1.2, md: 3.6, hi: 5.7}, night: {lo: .85, md: 2.3, hi: 3.6}}, MBIT_H = {day: {lo: 1.2, md: 2.3, hi: 3.7}, night: {lo: .85, md: 1.4, hi: 2.0}}; let MBIT = MBIT_4;      // сколько в среднем нужно каждому видео
-let mark0 = null, falls = 0;
+let mark0 = null, falls = 0, known = 0;      // known — последний надёжный замер сети
 function speed() {                                                                  // скорость сети, пока качается одно лёгкое видео; когда оно докачалось, помним последний замер
   const v = act, now = performance.now(), x = ahead(v) + v.currentTime, bit = MBIT[cur][v.size]; if (!mark0 || mark0.v !== v) { mark0 = {v, t: now, x, top: x, net: 0}; } if (!mark0.x && x > 0) Object.assign(mark0, {t: now, x, top: x});
-  if (x > mark0.top + .05 && now - mark0.t > 120) { mark0.top = x; mark0.net = (x - mark0.x) * bit / Math.max(.25, (now - mark0.t) / 1000); } return mark0.net;
+  if (x > mark0.top + .05 && now - mark0.t > 120) { mark0.top = x; mark0.net = (x - mark0.x) * bit / Math.max(.25, (now - mark0.t) / 1000); if (now - mark0.t > 1200) known = mark0.net; } return mark0.net;
 }
 let climbing = false, worst = 0, shown = 0;
 async function climb() {                                                            // подняться на чёткое видео, когда оно скачано с запасом
@@ -76,7 +76,7 @@ async function climb() {                                                        
   climbing = true; const b = el(s, size), t0 = performance.now(), sec = () => ((performance.now() - t0) / 1000).toFixed(1), fast = net > B[size] * 2.5 || full && !net, lead = fast ? 75 : 240; b.pause(); let ok = false;      // на средней сети даём чёткому видео 8 секунд форы
   let head = fast && frame < 200 && !b.zero && b.currentTime === 0; if (head) b.zero = true; else b.currentTime = at(frame + lead);      // в начале круга качаем с нуля, чтобы начало уже лежало в памяти к следующему обороту
   while (performance.now() - t0 < 4000 + lead * 34) {
-    await sleep(100); if (cur !== s || !act || act.size !== now0) { climbing = false; return; } if (busy) continue; if (running && ahead(act) < 3) break;      // лёгкое важнее: без него всё замрёт
+    await sleep(100); if (wanted && wanted !== s) { kill(b); climbing = false; return; } if (cur !== s || !act || act.size !== now0) { climbing = false; return; } if (busy) continue; if (running && ahead(act) < 3) break;      // лёгкое важнее: без него всё замрёт
     if (frame > ALL - 200) { nextTry = performance.now() + 8000; climbing = false; return; } if (head) { if (ahead(b) > 2.6) { head = false; b.currentTime = at(frame + 75); } continue; }
     const have = Math.max(from(b, frame + 20), gap(of(b), frame) > 20 ? ahead(b) : 0);
     if (have >= 3.5 && gap(of(b), frame) < 120) { ok = true; break; } if (running && !have && gap(of(b), frame) < 10 && !b.seeking) b.currentTime = at(frame + lead);       // нужное место проехали раньше, чем скачалось
@@ -94,13 +94,16 @@ async function drop() {                                                         
 async function ease(slow) {                                                             // запас кончается — уходим на лёгкое заранее, пока ничего не замерло
   climbing = true; const a = act; el(cur, "lo").currentTime = at(frame + 20); if (await swap(el(cur, "lo"), 260, 1500)) { log.push("мягко на lo"); if (slow && ++falls > 1 && a.size === "hi") top = "md"; mark0 = null; nextTry = performance.now() + (!slow ? 2500 : falls > 1 ? 60000 : 10000); } climbing = false;
 }
-let lighting = false;
+let lighting = false, wanted = ""; const kill = v => { v.removeAttribute("src"); v.load(); v.remove(); for (const k in vids) if (vids[k] === v) delete vids[k]; };      // больше не качать
 async function light(s) {                                                           // день ↔ вечер: второе видео едет кадр в кадр с первым и проявляется; дом не останавливается
-  if (s === cur || lighting || busy || !act) return; lighting = true;
-  const size = act.size, same = el(s, size), t0 = performance.now(), go = running, wait = size === "lo" ? 6000 : 4000; let b = same; same.currentTime = at(frame + (go ? 75 : 0));      // старое видео едет дальше, пока новое такое же чёткое набирает запас
-  while (performance.now() - t0 < wait) { if (go && gap(of(same), frame) < 12 && !same.seeking) same.currentTime = at(frame + 75); if (go ? ahead(same) > 2.2 && same.readyState > 2 : same.readyState > 2) break; await sleep(40); }
-  if (same.readyState < 3 && size !== "lo") { b = el(s, "lo"); b.currentTime = at(frame + (go ? 24 : 0)); for (const t = performance.now(); b.readyState < 3 && performance.now() - t < 6000;) await raf(); }
-  const was = cur; cur = s; if (await swap(b, 1000, 3000)) nextTry = performance.now() + 700; else cur = was; lighting = false; loadPoster(s);
+  wanted = s; if (s === cur || lighting || busy || climbing || !act || !shown) return; lighting = true; const bar = setTimeout(() => document.body.classList.add("loading"), 500);
+  const go = running, a = act, n = speed() || known, B = MBIT[s], quick = z => !n || n > B[z] * 3.2; let size = a.size, b; if (size === "hi" && !quick("hi")) size = "md"; if (size === "md" && !quick("md")) size = "lo";      // сеть слабая — сразу берём лёгкое, оно включится за секунду-две, а чёткое подъедет само
+  for (const z of size === "lo" ? ["lo"] : [size, "lo"]) {
+    let lead = z === "lo" && n ? 120 : 75; b = el(s, z); b.currentTime = at(frame + (go ? lead : 0));      // старое видео едет дальше, пока новое набирает запас
+    for (const t = performance.now(); performance.now() - t < (z === "lo" ? 12000 : 4000);) { if (go && gap(of(b), frame) < 12 && !b.seeking) { if (b.readyState > 2 && ahead(b) > .7) break; b.currentTime = at(frame + (lead = Math.min(240, lead * 2))); } if (b.readyState > 2 && (!go || ahead(b) > (z === "lo" ? 1.6 : 2.2))) break; await sleep(40); }
+    if (b.readyState > 2 && (!go || ahead(b) > .7) || z === "lo") break; kill(b);
+  }
+  const was = cur; cur = s; if (await swap(b, 1000, 3000)) { nextTry = performance.now() + 700; mark0 = null; if (n && !quick("hi")) kill(a); } else cur = was; lighting = false; clearTimeout(bar); document.body.classList.remove("loading"); loadPoster(s);
 }
 function loadPoster(s) { if (poster[s]) return poster[s]; const i = new Image(); poster[s] = i; i.fetchPriority = "low"; i.src = `${DIR}${s}.jpg${VER}`; return i; }
 /* каждый кадр: сторож. Видео обязано ехать; если браузер его остановил или данные кончились — чиним сами, не дожидаясь мыши */
@@ -115,7 +118,7 @@ function choke(now) {                                                           
 function watch(now) {
   if (act && now - hadT > 500) { const a = ahead(act); fall = now - hadT < 900 ? had - a : 0; had = a; hadT = now; if (choke(now)) return; }
   if (!running || busy || !act || document.hidden) { moved = now; return; }
-  if (manual) return;
+  if (manual || lighting) { moved = now; return; }
   if (act.paused) { if (now - kick > 350) play(); return; }
   const still = now - moved;
   if (act.size !== "lo" && (still > 380 && ahead(act) < .4 || still > 4000)) { drop(); return; }      // кончились данные; если данные есть, а кадры стоят (компьютер задумался) — качество не роняем
