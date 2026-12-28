@@ -63,55 +63,27 @@ window.Hall = function (root, H, api) {
   }
   function warm(r) { const f = floorOf(r); setTimeout(async () => { const q = [H.floors[f].flats.map(n => () => load(src(f, "d" + H.flats[n].pos)))]; if (isPano(r) || r.startsWith("hall-")) q.push([() => load(src(f, "lifts"), 1)]); if (isFlat(r) || r.startsWith("lift-")) q.unshift([() => preload(can360(f) ? "pano-" + f : "hall-" + f, 1)]); if (isPano(r)) for (const k of [f + 1, f - 1]) if (can360(k)) q.push([() => preload("pano-" + k, 1)]);
     for (const g of q) { if (cur !== r) return; await Promise.all(g.map(x => x())); } }, 250); }      // по очереди: сначала двери этого этажа, потом лифты, потом соседние этажи — нажатое не ждёт лишнего
-  /* ---- переходы */
-  const S = FX.S, glide = u => .5 - .5 * Math.cos(Math.PI * Math.min(1, Math.max(0, u))), mixn = (a, b, u) => a + (b - a) * u;
+  /* ---- вход с облёта и выход: обзор проявляется, а камера заканчивает то же движение вперёд, которое начала у дома */
   const anim = (T, f) => { const t0 = performance.now(); return new Promise(ok => { const s = () => { const u = Math.min(1, (performance.now() - t0) / T); f(u); u < 1 ? requestAnimationFrame(s) : ok(); }; s(); }); };
-  const veil = (rect, x) => { const k = FX.expo(.06 + .94 * x); return {m: FX.windowAt(rect, k, innerWidth, innerHeight), r: 3 + 40 * Math.sin(Math.PI * k), s: 1.2 + 26 * k, g: .85 * S(0, .08, x) * (1 - S(.35, .9, k)), w: 3.5 + 20 * k, l: -.16 * (1 - S(.1, 1, x)), e: S(0, .16, x)}; };
+  const fade = (from, to, ms) => root.animate([{opacity: from}, {opacity: to}], {duration: ms, easing: "cubic-bezier(.4,0,.3,1)", fill: "both"});
   let ready = null;                                    // этаж, подготовленный заранее: грани уже на видеокарте
   async function prepare(r) { const w = await make(r, await grab(r)); if (ready) drop(ready); ready = w; return w; }
-  /* вход: обзор раскрывается из полоски этажа на доме (или из холла на плане). rect() — где она сейчас на экране */
-  async function open(r, rect, T = 2100) {
+  async function enter(r, T) {
     const my = ++tok, w = ready && ready.r === r ? ready : await prepare(r); ready = null; if (my !== tok) { w.pano.destroy(); return; }
-    drop(world); wrap.innerHTML = ""; world = w; cur = r; note(r); wrap.appendChild(w.el); w.el.classList.add("moving"); root.classList.add("glass"); w.pano.size(); const Y = look[w.f] ?? 180;
-    w.pano.frame({yaw: Y - 80, el: -10, zoom: .74, veil: veil(rect(), 0)}); root.classList.add("cut", "on"); root.setAttribute("aria-hidden", "false");
-    await anim(T, u => { const g = glide(Math.pow(u, .8)); w.pano.frame({yaw: Y - 80 * (1 - g), el: mixn(-10, -4, g), zoom: mixn(.74, 1, g), veil: veil(rect(), u)}); if (u > .72 && root.classList.contains("glass")) { root.classList.remove("glass"); card(r); } });
-    if (world !== w) return; w.pano.frame({}); w.pano.go(); w.el.classList.remove("moving"); root.classList.remove("cut", "glass"); warm(r);
+    drop(world); wrap.innerHTML = ""; world = w; cur = r; note(r); wrap.appendChild(w.el); w.el.classList.add("moving"); root.classList.add("glass", "cut", "on"); root.setAttribute("aria-hidden", "false"); w.pano.size(); const Y = look[w.f] ?? 180, a = fade(0, 1, 900);
+    await anim(T, u => { const g = 1 - Math.pow(1 - u, 3); w.pano.frame({yaw: Y, el: -4, zoom: .78 + .22 * g}); if (u > .42 && root.classList.contains("glass")) { root.classList.remove("glass"); card(r); } });
+    a.cancel(); if (world !== w) return; w.pano.go(); w.el.classList.remove("moving"); root.classList.remove("cut", "glass"); warm(r);
   }
-  /* выход: то же самое в обратную сторону */
-  async function close(rect, T = 1700) {
-    const w = world; if (!w || !w.pano) return false; tok++; w.el.classList.add("moving"); root.classList.add("glass", "cut"); const a = w.pano.state();
-    await anim(T, u => { const g = glide(u); w.pano.frame({yaw: a.yaw + 34 * g, el: mixn(a.el, -8, g), zoom: mixn(a.zoom, .74, g), veil: veil(rect(), 1 - u)}); });
-    look[w.f] = a.yaw; w.pano.destroy(); if (world === w) world = null; wrap.innerHTML = ""; root.classList.remove("on"); root.setAttribute("aria-hidden", "true"); root.getBoundingClientRect(); root.classList.remove("cut", "glass"); cur = null; return true;
+  async function leave(ms) {
+    const w = world; if (!w || !w.pano) return; tok++; w.el.classList.add("moving"); root.classList.add("glass", "cut"); const s = w.pano.state(), a = fade(1, 0, ms);
+    await anim(ms, u => w.pano.frame({zoom: s.zoom * (1 - .2 * u * u * (3 - 2 * u))})); look[w.f] = s.yaw; w.pano.destroy(); if (world === w) world = null; wrap.innerHTML = "";
+    root.classList.remove("on"); root.setAttribute("aria-hidden", "true"); root.getBoundingClientRect(); a.cancel(); root.classList.remove("cut", "glass"); cur = null;
   }
-  /* другой этаж — как в лифте: этаж уезжает, мимо проходит перекрытие с номером, приезжает следующий */
-  async function ride(a, b, r) {
-    const up = b.f > a.f ? 1 : -1, H = innerHeight, s = Math.max(96, Math.round(H * .17)), D = H + s, slab = document.createElement("div"); slab.className = "slab"; slab.style.height = s + "px"; slab.innerHTML = `<b>${b.f}</b><span>этаж</span>`;
-    b.el.classList.add("moving"); wrap.append(b.el, slab); const y = v => `translate3d(0,${v}px,0)`, o = {duration: 1650, easing: "cubic-bezier(.72,0,.16,1)", fill: "both"};
-    if (b.pano) { b.pano.size(); const Y = a.pano ? a.pano.yaw() : look[b.f] ?? 180; b.pano.frame({yaw: Y, el: api.lite ? -4 : -24 * up, zoom: 1}); if (!api.lite) b.pano.turn(Y, -4, 1, 1900); } if (a.pano && !api.lite) a.pano.turn(a.pano.yaw(), 22 * up, 1, 1300);
-    a.el.animate([{transform: "none"}, {transform: y(D * up)}], o); b.el.animate([{transform: y(-D * up)}, {transform: "none"}], {...o, fill: "backwards"}); await slab.animate([{transform: y(up > 0 ? -s : H)}, {transform: y(up > 0 ? H : -s)}], o).finished; slab.remove();
-  }
-  /* обзор ↔ дверь: пока камера поворачивается и приближается, снимок у двери всё время совмещён с дверью на обзоре */
-  async function approach(p, d, n, into) {
-    const P = p.pano, Q = quad(d.f, d.v, d.port ? "_p" : "", H.flats[n].pos); if (!Q) return false; const q = mid(Q), X = d.X + q[0] * d.W, Y = d.Y + q[1] * d.H, h = (q[5] - q[3]) * d.H, z = P.solve(n, X, Y, h), s = P.state(), home = into ? s : {yaw: look[p.f] ?? 180, el: -4, zoom: 1}; if (!z) return false;
-    home.yaw = z.yaw + ((home.yaw - z.yaw + 540) % 360 + 360) % 360 - 180; d.el.style.transformOrigin = `${q[0] * 100}% ${q[1] * 100}%`; p.el.classList.add("moving"); d.el.classList.add("moving"); wrap.appendChild(d.el);
-    const far = Math.hypot(home.yaw - z.yaw, 40 * Math.log(z.zoom)), T = Math.min(2100, 1350 + far * 6);
-    const step = u => {                                // u: 0 — обзор, 1 — у двери
-      const g = glide(u); P.frame({yaw: mixn(home.yaw, z.yaw, glide(Math.min(1, u * 1.25))), el: mixn(home.el, z.el, g), zoom: Math.exp(mixn(Math.log(home.zoom), Math.log(z.zoom), g))}); const r = P.rect(n); if (!r) { d.el.style.opacity = 0; return; }
-      const k = 1 - S(.62, 1, u); d.el.style.transform = `translate3d(${((r.x - X) * k).toFixed(2)}px,${((r.y - Y) * k).toFixed(2)}px,0) scale(${Math.exp(Math.log(r.h / h) * k).toFixed(4)})`; d.el.style.opacity = S(.52, .86, u);
-    };
-    step(into ? 0 : 1); await anim(T, u => step(into ? u : 1 - u)); if (into) { d.el.style.transform = d.el.style.transformOrigin = ""; d.el.style.opacity = ""; } else { P.frame(home); P.go(); } return true;
-  }
-  async function move(r) {                              // между страницами холла: другой этаж, дверь, лифты
+  async function move(r) {                              // холл ↔ дверь: камера идёт к двери, кадры сменяются на ходу
     const my = ++tok, im = await grab(r); if (my !== tok || !world) return;
-    const a = world, b = await make(r, im); if (my !== tok) { b.pano && b.pano.destroy(); return; } note(r);
-    const same = b.f === a.f, end = () => { world = b; cur = r; drop(a); a.el.remove(); b.el.classList.remove("moving"); while (wrap.children.length > 1) wrap.firstChild.remove(); warm(r); };
-    if (api.calm) { card(r); wrap.appendChild(b.el); if (b.pano) { b.pano.size(); b.pano.frame({yaw: look[b.f] ?? 180, el: -4, zoom: 1}); } return end(); }
-    if (!same) { card(r); await ride(a, b, r); return end(); }
-    if (a.pano && isFlat(r)) { card(r); if (await approach(a, b, num(r), true)) return end(); }
-    if (b.pano && isFlat(a.r)) { card(r); wrap.insertBefore(b.el, a.el); b.pano.size(); if (await approach(b, a, num(a.r), false)) return end(); }
-    const qa = quad(a.f, a.v, a.port ? "_p" : "", isFlat(r) ? H.flats[num(r)].pos : 0), into = isFlat(r) && !isFlat(a.r) && !!qa, bk = r.startsWith("hall-") && isFlat(a.r); card(r);
-    if (b.pano) { b.pano.size(); b.pano.frame({yaw: 160, el: -2, zoom: 1.35}); b.pano.turn(look[b.f] ?? 180, -4, 1, 1700); } if (a.pano) a.pano.turn(160, -2, 1.45, 1100);
-    let ka = [{transform: "none"}, {transform: a.pano ? "none" : "scale(1.06)"}], kb = [{transform: b.pano ? "none" : "scale(1.08)"}, {transform: "none"}], T = 1150;
+    const a = world, b = await make(r, im); if (my !== tok) { b.pano && b.pano.destroy(); return; } if (a.pano && isFlat(r) && floorOf(r) === a.f) await a.pano.face(num(r)); note(r);
+    const same = floorOf(r) === floorOf(a.r), qa = quad(a.f, a.v, a.port ? "_p" : "", isFlat(r) ? H.flats[num(r)].pos : 0), into = same && isFlat(r) && !isFlat(a.r) && !!qa, bk = same && r.startsWith("hall-") && isFlat(a.r); card(r); if (b.pano) { b.pano.size(); b.pano.turn(look[b.f] ?? 180, -4, 1, 1700); }
+    let ka = [{transform: "none"}, {transform: "scale(1.06)"}], kb = [{transform: "scale(1.06)"}, {transform: "none"}], T = 900;
     if (into || bk) {
       const far = into ? a : b, near = into ? b : a, pos = H.flats[num(near.r)].pos, qf = quad(far.f, far.v, far.port ? "_p" : "", pos), qn = quad(near.f, near.v, near.port ? "_p" : "", pos);
       const [fx, fy, , f0, , f1] = mid(qf), [nx, ny, , n0, , n1] = mid(qn), k = Math.min(6, (n1 - n0) * near.H / ((f1 - f0) * far.H));
@@ -124,10 +96,10 @@ window.Hall = function (root, H, api) {
     a.el.classList.add("moving"); b.el.classList.add("moving"); const e = "cubic-bezier(.6,0,.25,1)"; bk ? wrap.insertBefore(b.el, a.el) : wrap.appendChild(b.el);
     a.el.animate(ka, {duration: T, easing: e, fill: "forwards"}); b.el.animate(kb, {duration: T, easing: e});
     const top = bk ? a : b; top.el.animate(bk ? [{opacity: 1}, {opacity: 1, offset: .25}, {opacity: 0, offset: .7}, {opacity: 0}] : [{opacity: 0}, {opacity: 0, offset: .3}, {opacity: 1, offset: .75}, {opacity: 1}], {duration: T, fill: "forwards"});
-    world = b; cur = r; await wait(T + 30); end();
+    world = b; cur = r; await wait(T + 30); drop(a); a.el.remove(); b.el.classList.remove("moving"); while (wrap.children.length > 1) wrap.firstChild.remove(); warm(r);
   }
   addEventListener("resize", () => { if (!world) return; if (world.port !== !!port() && !world.pano) show(cur); else fit(world); });
   const note = r => { if (!isFlat(r)) via[floorOf(r)] = r; };
   const main = n => can360(n) ? "pano-" + n : H.floors[n] ? "hall-" + n : "";      // главный вид этажа
-  return {floorOf, isFlat, isPano, back, preload, files, prepare, show, move, open, close, main, active: () => cur, off: () => { tok++; cur = null; }};
+  return {floorOf, isFlat, isPano, back, preload, files, prepare, show, move, enter, leave, main, active: () => cur, off: () => { tok++; cur = null; }};
 };

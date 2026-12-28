@@ -143,14 +143,10 @@ body.away #floors{transform:translate(16px,-50%)}
 .pp-head button{font-size:22px;line-height:1;color:var(--ink2)}
 #pp-svg{flex:1;width:100%;padding:18px}
 #pp-svg .st{fill:rgba(242,234,217,.05);stroke:rgba(242,234,217,.35);stroke-width:.06;transition:fill .3s}
-#pp-svg .st:hover,#pp-svg .st.on{fill:rgba(201,164,106,.55);stroke:var(--gold2)}
+html:not(.touch) #pp-svg .st:hover,#pp-svg .st.on{fill:rgba(201,164,106,.55);stroke:var(--gold2)}
 #pp-svg text{font:600 1.1px var(--sans);fill:var(--ink2);pointer-events:none}
 
 /* контур этажа, который при переходе отрывается от дома и ложится в план */
-#lift{position:fixed;inset:0;width:100%;height:100%;z-index:9;pointer-events:none;opacity:0;transition:opacity .45s var(--ease)}
-#lift.on{opacity:1;transition-duration:.28s}
-#lift polygon{fill:rgba(227,198,143,.16);stroke:var(--gold2);stroke-width:1.6;stroke-linejoin:round}
-#lift polygon:first-child{fill:none;stroke-width:1}
 #floor .floor-grid,#floor>.back{transition:opacity .6s var(--ease)}
 #floor.wait .floor-grid,#floor.wait>.back{opacity:0;transition-duration:.3s}
 #floor.wait #plan *{animation:none!important}
@@ -240,7 +236,7 @@ body.away #floors{transform:translate(16px,-50%)}
   .scene-img::after{background:linear-gradient(0deg,rgba(8,8,10,.9) 0%,rgba(8,8,10,.74) 32%,rgba(8,8,10,.3) 50%,transparent 62%,transparent 80%,rgba(8,8,10,.7) 100%)}
   .scene-card{left:18px;right:18px;bottom:22px;max-width:none}
   .scene-card h2{font-size:44px}
-  .park-plan{left:10px;right:10px;top:142px;bottom:14px;width:auto}
+  .pp-head span{font-size:12px}.park-plan{left:10px;right:10px;top:142px;bottom:14px;width:auto}
 }
 
 /* холл этажа */
@@ -315,20 +311,48 @@ body.loading::before{opacity:1;transform:scaleX(.9);transition:transform 6s cubi
 .apt-card ul:has(li:nth-child(12)){gap:1px;padding-top:9px}.apt-card ul:has(li:nth-child(12)) li{font-size:12px;line-height:1.45}.apt-card ul:has(li:nth-child(12))~p{margin-top:7px;line-height:1.4}
 @media (min-width:901px){.apt-card{max-height:calc(100vh - 150px);overflow-y:auto;scrollbar-width:none}}
 @media (min-width:901px) and (max-height:900px){#f-hall:not([hidden])~.locator{display:none}}
-/* ---------- богатые переходы */
-#fx{position:fixed;inset:0;width:100%;height:100%;z-index:8;pointer-events:none;display:none}#fx.on{display:block}
+/* ---------- вход на этаж с облёта: свет на выбранном этаже и его номер */
+#spot{position:fixed;inset:0;z-index:4;pointer-events:none;display:none}#spot.on{display:block}
+#spot svg{position:absolute;inset:0;width:100%;height:100%}#spot path{opacity:0}#spot path:first-child{fill:#08080a;fill-rule:evenodd}#spot path:last-child{fill:none;stroke:var(--gold2);stroke-width:1.5;stroke-linejoin:round}
+#spot-n{position:absolute;left:0;top:0;display:flex;align-items:baseline;gap:12px;white-space:nowrap;opacity:0;text-shadow:0 2px 24px rgba(0,0,0,.6)}#spot-n b{font:500 76px/1 var(--serif);color:var(--gold2)}#spot-n span{font-size:15px;letter-spacing:.06em}
 #hall.cut{transition:none}
-#hall::after{transition:opacity .9s var(--ease)}
-#hall.glass{background:none}#hall.glass::after{opacity:0}
-.hback,.hcard,.hstrip{transition:opacity .7s var(--ease),transform 1s var(--ease-out),color .4s}
-#hall.glass .hback,#hall.glass .hcard,#hall.glass .hstrip{opacity:0;pointer-events:none;transition-duration:.25s}
-#hall.glass .hcard{transform:translateY(26px)}#hall.glass .hstrip{transform:translateY(18px)}#hall.glass .hback{transform:translateX(-14px)}
-#hall.glass .phint{opacity:0}
-.hcard>*{animation:rise .85s cubic-bezier(.16,1,.3,1) both}.hcard>:nth-child(2){animation-delay:.07s}.hcard>:nth-child(3){animation-delay:.14s}.hcard>:nth-child(4){animation-delay:.21s}.hcard>:nth-child(5){animation-delay:.28s}
-@keyframes rise{from{opacity:0;transform:translateY(18px)}}
-.world.pano polygon{transition:fill .35s,stroke .35s,opacity .3s}.world.moving polygon,.world.moving .phint{opacity:0}
-/* перекрытие между этажами: проезжает мимо, как из кабины лифта */
-.slab{position:absolute;left:0;right:0;top:0;z-index:3;display:flex;align-items:center;justify-content:center;gap:14px;will-change:transform;background:linear-gradient(180deg,#2a251d 0,#171410 22%,#100e0b 78%,#241f18 100%);border-top:2px solid var(--gold);border-bottom:2px solid var(--gold)}
-.slab b{font:500 64px/1 var(--serif);color:var(--gold2)}.slab span{font-size:14px;letter-spacing:.06em;color:var(--ink2);align-self:center;padding-top:14px}
-@media (prefers-reduced-motion:reduce){.hcard>*{animation:none}}
+.hback,.hcard,.hstrip{transition:opacity .8s var(--ease),transform 1s var(--ease-out),color .4s}
+#hall.glass .hback,#hall.glass .hcard,#hall.glass .hstrip{opacity:0;pointer-events:none;transition-duration:.25s}#hall.glass .hcard{transform:translateY(18px)}#hall.glass .hstrip{transform:translateY(12px)}#hall.glass .phint{opacity:0}
+.world.moving .phint{opacity:0}
 @media (max-width:900px){.hcard:not(.flat) .hbtn{padding:9px 14px;font-size:12.5px;background:rgba(13,12,10,.6)}}
+
+.park-plan[hidden]{display:none}.park-plan:not(.on){pointer-events:none}
+/* ---------- телефон */
+#fl-list{touch-action:none}#fl-list button.at{color:var(--bg);background:var(--gold)}
+#fl-bub{position:absolute;right:calc(100% + 14px);transform:translateY(-50%);padding:8px 16px 10px;font:600 30px/1 var(--serif);white-space:nowrap;color:var(--gold2);background:rgba(13,12,10,.9);border:1px solid var(--gold);border-radius:2px;opacity:0;pointer-events:none;transition:opacity .2s}#fl-bub.on{opacity:1}
+.touch button,.touch a{-webkit-tap-highlight-color:transparent}
+@media (max-width:900px){
+  #stage::after{background:linear-gradient(180deg,rgba(8,8,10,.72) 0,rgba(8,8,10,.4) 96px,transparent 190px),linear-gradient(0deg,rgba(8,8,10,.9) 0,rgba(8,8,10,.72) 130px,transparent 270px)}
+  #floors{top:98px;bottom:14px;transform:none;padding:6px 4px;gap:4px}body.away #floors{transform:translateX(16px)}
+  #fl-list{flex:1;min-height:0;gap:0}#fl-list li{flex:1;min-height:0;max-height:38px}#fl-list button{width:46px;height:100%;font-size:14px}
+  .back{top:98px;left:14px;padding:9px 14px 9px 8px;gap:6px;color:var(--ink);background:rgba(13,12,10,.62);border:1px solid var(--line);border-radius:2px}
+  .floor-grid{inset:140px 0 0;padding-top:14px}.phint{top:148px;left:14px;right:auto}
+  .hcard:not(.flat) .eyebrow{display:none}.hcard:not(.flat) h2,.hcard:not(.flat) p,.scene-card h2,.scene-card p{text-shadow:0 1px 10px rgba(0,0,0,.75)}
+  .hcard:not(.flat) p{color:var(--ink)}.scene-card .eyebrow{display:none}
+  .apt-card .hbtn{margin-top:14px}.hcard.flat .own span{white-space:nowrap}.hcard.flat .hbtn{white-space:nowrap}
+}
+@media (max-width:380px){.hcard.flat{padding:12px}.hcard.flat .hbtn{padding:9px 10px;font-size:12px}.hcard.flat .own svg{display:none}}
+/* телефон лёжа: места мало по высоте, поэтому всё в одну строку и рядом, а не друг под другом */
+@media (max-height:520px) and (orientation:landscape){
+  #top{flex-wrap:nowrap;padding:9px 18px;gap:18px}.brand{margin-right:0}.brand-name{font-size:22px;white-space:nowrap}.brand-addr,.clock-l{display:none}
+  #nav{order:0;width:auto;flex:1;min-width:0;gap:16px;margin:0;overflow-x:auto;scrollbar-width:none}#nav a{white-space:nowrap}.dn button{padding:7px 9px;font-size:11px}
+  #floors{top:58px;bottom:10px;right:14px;transform:none;padding:6px;gap:5px}body.away #floors{transform:translateX(16px)}.fl-h,.fl-sep{display:none}
+  #fl-list{flex:1;min-height:0;display:grid;grid-template-columns:repeat(4,42px);grid-auto-rows:1fr;gap:2px}#fl-list li{max-height:none}#fl-list button{width:42px;height:100%;font-size:14px}.fl-park{width:100%;flex-direction:row;justify-content:center;gap:8px}
+  #caption{left:18px;right:auto;bottom:12px;max-width:290px}#caption h1{font-size:24px}#caption p{margin-top:6px;font-size:12px;line-height:1.45}#caption small{margin-top:5px;font-size:10px}
+  #stage::after{background:linear-gradient(180deg,rgba(8,8,10,.72) 0,transparent 90px),linear-gradient(58deg,rgba(8,8,10,.88) 0,rgba(8,8,10,.6) 22%,transparent 46%)}
+  .back{top:56px;left:14px;padding:7px 14px 7px 8px;gap:6px;color:var(--ink);background:rgba(13,12,10,.62);border:1px solid var(--line);border-radius:2px}
+  .floor-grid{inset:48px 0 0;padding:14px 18px;grid-template-columns:1.1fr 1fr;grid-template-rows:auto;gap:24px;overflow:auto;align-content:start}
+  .floor-plan,.floor-plan.has-card{order:-1;display:block;height:auto;min-height:auto}.floor-info{min-height:auto}.floor-info h2{font-size:54px}#plan{display:block;height:calc(100vh - 72px);max-height:none;aspect-ratio:auto}
+  .hstrip{left:14px;right:14px;bottom:10px;padding:4px;justify-content:center;gap:10px}.hstrip a{height:36px}
+  .hcard{gap:8px}.hcard:not(.flat){left:18px;right:auto;bottom:66px;width:auto;padding:0;background:none;border:0}.hcard:not(.flat) p,.hcard .eyebrow{display:none}.hcard h2,.hcard.flat h2{font-size:26px}
+  .hcard.flat{left:auto;right:14px;bottom:66px;width:336px;max-width:46vw;padding:12px 14px}
+  #hall::after{background:linear-gradient(180deg,rgba(8,8,10,.7) 0,transparent 100px),linear-gradient(0deg,rgba(8,8,10,.7) 0,transparent 80px),linear-gradient(50deg,rgba(8,8,10,.8) 0,transparent 34%)}.phint{top:56px;right:14px;left:auto;transform:none}
+  .scene-img::after{background:linear-gradient(180deg,rgba(8,8,10,.7) 0,transparent 90px),linear-gradient(75deg,rgba(8,8,10,.94) 0,rgba(8,8,10,.78) 30%,transparent 58%)}
+  .scene-card{left:18px;right:auto;bottom:12px;max-width:340px;gap:8px}.scene-card .eyebrow{display:none}.scene-card h2{font-size:32px}.scene-card p{font-size:12.5px;line-height:1.45}.scene-card .sc-note{font-size:10px}
+  .park-plan{left:10px;right:10px;top:54px;bottom:8px;width:auto}
+}

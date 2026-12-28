@@ -11,6 +11,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms)), once = (el, ev, ms) => 
 
 /* ---------- видео: три размера — lo 1024×576 (старт за доли секунды), md 1600×900, hi 2328×1310.
    Заставка ждёт чёткое видео: дом появляется сразу красивым. Если сеть его не тянет, берём размер поменьше, а с lo потом незаметно поднимаемся на чёткое на ходу. */
+/* Safari и любой браузер на iPhone: видео скачивается, только пока оно играет, и всего на несколько секунд вперёд. Ждать «запас», как в Chrome, нельзя — он не появится.
+   Поэтому там скорость сети меряем отдельной маленькой загрузкой, видео сразу запускаем под заставкой и смотрим, поехало ли оно. */
+const wk = /^Apple/.test(navigator.vendor || "");
 let stopLen = 12;
 const big = !coarse && Math.max(innerWidth / MW, innerHeight / MH) * MW * Math.min(devicePixelRatio || 1, 2) > 1700;
 /* HEVC (файлы «-h») при том же качестве заметно легче H.264: берём его, только если устройство умеет показывать такое видео аппаратно, без нагрузки на процессор */
@@ -46,7 +49,7 @@ function align() { const k = Math.round(frame / STEP) * STEP % ALL; if (k !== fr
 /* переход на другое видео на том же кадре: новое едет под старым, догоняет его кадр в кадр и плавно проявляется */
 async function swap(b, ms, wait) {
   const a = act, my = ++token, live = () => my === token; if (b === a) return true;
-  const go = running && !manual, lead = gap(of(b), frame); let k = go ? frame + Math.round(20 * rate) : frame; if (go && lead >= 10 && lead < 130 && ahead(b) > 2) k = of(b);      // уже стоит впереди с запасом — там и встретимся
+  const go = running && !manual, lead = gap(of(b), frame); let k = go ? frame + Math.round(20 * rate) : frame; if (go && lead >= 10 && lead < 130 && (wk ? b.readyState > 3 : ahead(b) > 2)) k = of(b);      // уже стоит впереди с запасом — там и встретимся
   b.pause(); if (Math.abs(b.currentTime - at(k)) > .01) { b.currentTime = at(k); await once(b, "seeked", wait); } if (!live()) return false;
   for (const t = performance.now(); b.readyState < 3 && performance.now() - t < wait;) { await raf(); if (!live()) return false; }
   if (b.readyState < 2 || b.seeking) return false;
@@ -66,7 +69,29 @@ async function swap(b, ms, wait) {
 }
 const MBIT_4 = {day: {lo: 1.2, md: 3.6, hi: 5.7}, night: {lo: .85, md: 2.3, hi: 3.6}}, MBIT_H = {day: {lo: 1.2, md: 2.3, hi: 3.7}, night: {lo: .85, md: 1.4, hi: 2.0}}; let MBIT = MBIT_4;      // сколько в среднем нужно каждому видео
 let mark0 = null, falls = 0, known = 0;      // known — последний надёжный замер сети
-function speed() {                                                                  // скорость сети, пока качается одно лёгкое видео; когда оно докачалось, помним последний замер
+async function probe() {                                                            // скорость сети, Мбит/с: до 384 КБ лёгкого видео, не дольше двух с половиной секунд
+  const c = new AbortController(), T = setTimeout(() => c.abort(), 3500); let n = 0, t0 = 0, t1 = 0;
+  try { const r = (await fetch(`${DIR}${cur}-lo.mp4${VER}`, {headers: {Range: "bytes=0-393215"}, cache: "no-store", signal: c.signal})).body.getReader(); t0 = t1 = performance.now();
+    for (;;) { const {done, value} = await r.read(); if (done) break; n += value.length; t1 = performance.now(); if (n >= 393216 || t1 - t0 > 2500) { c.abort(); break; } } } catch (e) {}
+  clearTimeout(T); return known = n < 60000 ? 0 : n * 8 / 1000 / Math.max(40, t1 - t0);
+}
+const fits = (s, k = 1.7) => { for (const z of top === "hi" ? ["hi", "md"] : top === "md" ? ["md"] : []) if (known > MBIT[s][z] * k) return z; return "lo"; };      // самый чёткий размер, который эта сеть тянет с запасом
+/* Safari: запустить видео невидимым под текущим и дождаться, пока оно действительно пойдёт */
+async function warmUp(b, lead, ms) {
+  const go = running && !manual; b.currentTime = at(frame + (go ? lead : 0)); if (!go) { for (const t = performance.now(); (b.seeking || b.readyState < 2) && performance.now() - t < ms;) await sleep(40); return b.readyState >= 2 && !b.seeking; }
+  try { await Promise.race([b.play(), sleep(ms)]); } catch (e) { return false; }
+  for (const t = performance.now(); performance.now() - t < ms; await sleep(40)) {
+    if (b.bad) return false; const g = gap(of(b), frame); if (!b.seeking && g < 8) { b.currentTime = at(frame + (lead = Math.min(240, lead * 2))); continue; }
+    if (!b.seeking && b.readyState > 3 && g < 128) { b.pause(); return true; } if (g > 120 && !b.paused) b.pause();
+  }
+  return false;
+}
+async function climbWK() {
+  climbing = true; const s = cur, from0 = act.size; await probe(); const z = fits(s); if (cur !== s || act.size !== from0 || z === "lo" || z === from0 || lighting || !running) { nextTry = performance.now() + 20000; climbing = false; return; }
+  const b = el(s, z), ok = await warmUp(b, 90, 8000) && cur === s && running && await swap(b, 260, 1500); log.push(`${z} ${ok ? "на ходу" : "не вышло"}, сеть ${known.toFixed(1)}`);
+  if (!ok) { if (b !== act) kill(b); nextTry = performance.now() + 30000; } climbing = false;
+}
+function speed() { if (wk) return known;                                                                  // скорость сети, пока качается одно лёгкое видео; когда оно докачалось, помним последний замер
   const v = act, now = performance.now(), x = ahead(v) + v.currentTime, bit = MBIT[cur][v.size]; if (!mark0 || mark0.v !== v) { mark0 = {v, t: now, x, top: x, net: 0}; } if (!mark0.x && x > 0) Object.assign(mark0, {t: now, x, top: x});
   if (x > mark0.top + .05 && now - mark0.t > 120) { mark0.top = x; mark0.net = (x - mark0.x) * bit / Math.max(.25, (now - mark0.t) / 1000); if (now - mark0.t > 1200) known = mark0.net; } return mark0.net;
 }
@@ -87,7 +112,7 @@ async function climb() {                                                        
 }
 async function drop() {                                                             // чёткое не успевает скачиваться — сразу назад на лёгкое, на том же кадре
   if (busy || act.size === "lo") return; const a = act, b = el(cur, "lo"); token++; busy = "swap"; log.push("назад на lo"); if (a.size === "hi" && frame > 90) top = "md"; nextTry = performance.now() + (frame > 90 ? 20000 : 4000);
-  b.currentTime = at(frame); await once(b, "seeked", 4000); for (const t = performance.now(); b.readyState < 3 && performance.now() - t < 6000;) await raf();
+  if (wk) b.play().catch(() => 0); b.currentTime = at(frame); await once(b, "seeked", 4000); for (const t = performance.now(); b.readyState < 3 && performance.now() - t < 6000;) await raf();
   cam.insertBefore(b, view); b.style.transition = "opacity 260ms linear"; b.getBoundingClientRect(); b.style.opacity = 1; act = b; b.playbackRate = rate; busy = 0; moved = performance.now(); if (running) play(); else { stopAt = -1; align(); }
   await sleep(300); a.pause(); a.style.transition = "none"; a.style.opacity = 0; cam.insertBefore(a, cam.firstChild);
 }
@@ -98,12 +123,13 @@ let lighting = false, wanted = ""; const kill = v => { v.removeAttribute("src");
 async function light(s) {                                                           // день ↔ вечер: второе видео едет кадр в кадр с первым и проявляется; дом не останавливается
   wanted = s; if (s === cur || lighting || busy || climbing || !act || !shown) return; lighting = true; const bar = setTimeout(() => document.body.classList.add("loading"), 500);
   const go = running, a = act, n = speed() || known, B = MBIT[s], quick = z => !n || n > B[z] * 3.2; let size = a.size, b; if (size === "hi" && !quick("hi")) size = "md"; if (size === "md" && !quick("md")) size = "lo";      // сеть слабая — сразу берём лёгкое, оно включится за секунду-две, а чёткое подъедет само
-  for (const z of size === "lo" ? ["lo"] : [size, "lo"]) {
+  if (wk) for (const z of n && fits(s) !== "lo" ? [fits(s), "lo"] : ["lo"]) { b = el(s, z); if (await warmUp(b, 75, z === "lo" ? 9000 : 5000) || z === "lo") break; kill(b); }
+  else for (const z of size === "lo" ? ["lo"] : [size, "lo"]) {
     let lead = z === "lo" && n ? 120 : 75; b = el(s, z); b.currentTime = at(frame + (go ? lead : 0));      // старое видео едет дальше, пока новое набирает запас
     for (const t = performance.now(); performance.now() - t < (z === "lo" ? 12000 : 4000);) { if (go && gap(of(b), frame) < 12 && !b.seeking) { if (b.readyState > 2 && ahead(b) > .7) break; b.currentTime = at(frame + (lead = Math.min(240, lead * 2))); } if (b.readyState > 2 && (!go || ahead(b) > (z === "lo" ? 1.6 : 2.2))) break; await sleep(40); }
     if (b.readyState > 2 && (!go || ahead(b) > .7) || z === "lo") break; kill(b);
   }
-  const was = cur; cur = s; if (await swap(b, 1000, 3000)) { nextTry = performance.now() + 700; mark0 = null; if (n && !quick("hi")) kill(a); } else cur = was; lighting = false; clearTimeout(bar); document.body.classList.remove("loading"); loadPoster(s);
+  const was = cur; cur = s; if (await swap(b, 1000, 3000)) { nextTry = performance.now() + 700; mark0 = null; if (wk || n && !quick("hi")) kill(a); } else cur = was; lighting = false; clearTimeout(bar); document.body.classList.remove("loading"); loadPoster(s);
 }
 function loadPoster(s) { if (poster[s]) return poster[s]; const i = new Image(); poster[s] = i; i.fetchPriority = "low"; i.src = `${DIR}${s}.jpg${VER}`; return i; }
 /* каждый кадр: сторож. Видео обязано ехать; если браузер его остановил или данные кончились — чиним сами, не дожидаясь мыши */
@@ -112,7 +138,7 @@ let qa = null, bad = 0;
 function choke(now) {                                                               // компьютер не успевает показывать видео (теряет больше четверти кадров два замера подряд) — переходим на размер поменьше
   if (!act.getVideoPlaybackQuality || act.size === "lo" || !running || busy || climbing || lighting || document.hidden || act.paused) { qa = null; return false; }
   const q = act.getVideoPlaybackQuality(); if (!qa || qa.v !== act) { qa = {v: act, t: now, n: q.totalVideoFrames, d: q.droppedVideoFrames}; return false; } if (now - qa.t < 2500) return false;
-  const n = q.totalVideoFrames - qa.n, d = q.droppedVideoFrames - qa.d; qa = null; bad = n > 30 && d / n > .25 ? bad + 1 : 0; if (bad < 2) return false;
+  const n = q.totalVideoFrames - qa.n, d = q.droppedVideoFrames - qa.d; qa = null; bad = n > 30 && d / n > (wk ? .45 : .25) ? bad + 1 : 0; if (bad < (wk ? 3 : 2)) return false;
   bad = 0; top = act.size === "hi" ? "md" : "lo"; log.push(`компьютер не успевает: ${d} из ${n} кадров`); if (opt.weak) opt.weak(); ease(0); return true;
 }
 function watch(now) {
@@ -121,6 +147,10 @@ function watch(now) {
   if (manual || lighting) { moved = now; return; }
   if (act.paused) { if (now - kick > 350) play(); return; }
   const still = now - moved;
+  if (wk) {
+    if (act.size !== "lo" && still > 2500) { drop(); return; } if (still > 1500) { if (now - kick > 1200) play(); return; }
+    if (act.size !== top && !climbing && !lighting && now > nextTry && !stopped && ALL - frame > 330) climbWK().catch(() => { climbing = false; nextTry = performance.now() + 30000; }); return;
+  }
   if (act.size !== "lo" && (still > 380 && ahead(act) < .4 || still > 4000)) { drop(); return; }      // кончились данные; если данные есть, а кадры стоят (компьютер задумался) — качество не роняем
   if (still > 1500) { if (now - kick > 1200) play(); if (act.size === "lo") moved = now; return; }
   if (act.size !== "lo" && !climbing && !lighting && !stopped && frame < ALL - 90 && (frame > 150 && ahead(act) < 1.6 && fall > .15)) { ease(1); return; }
@@ -140,7 +170,16 @@ function step(now, dt) {
 async function load(set, progress, move) {
   cur = set; await codec; const t0 = performance.now(), order = top === "hi" ? ["hi", "md", "lo"] : top === "md" ? ["md", "lo"] : ["lo"]; let v, done = 0; const up = p => { done = Math.max(done, p); progress(Math.min(1, done)); };
   loadPoster(set).decode().then(() => { cam.style.backgroundImage = `url("${poster[set].src}")`; }, () => {});
-  let retry = 0; for (const size of order) {
+  if (wk) {
+    if (move) { await probe(); up(.3); }
+    for (let z = move ? fits(set) : top === "hi" ? "md" : top; ; z = "lo") {
+      v = act = el(set, z); const t = performance.now(); let ok = false, no = false; if (move) v.play().catch(e => { no = e.name === "NotAllowedError"; });
+      while (!v.bad && !no && performance.now() - t < (!move ? 1500 : z === "lo" ? 9000 : 6000)) { await sleep(40); up(.3 + .62 * Math.max(v.readyState / 4 * .8, Math.min(1, v.currentTime / .4))); if (move ? v.readyState > 3 && v.currentTime > .3 : v.readyState >= 2) { ok = true; break; } }
+      if (no) { manual = true; pos = 0; log.push("автозапуск запрещён"); await Promise.race([poster[set].decode().catch(() => 0), sleep(5000)]); break; }      // режим экономии энергии: показываем готовый кадр, дом поедет после первого касания
+      if (ok || z === "lo" || !move) break; log.push(`${z} не пошло, сеть ${known.toFixed(1)}`); v.bad = false; kill(v);
+    }
+    if (!move) await Promise.race([poster[set].decode().catch(() => 0), sleep(4000)]);
+  } else { let retry = 0; for (const size of order) {
     v = act = el(set, size); mark0 = null; let t1 = performance.now(), first = false; const needS = size === "lo" ? 2.5 : 4; let ok = false;
     for (;;) {
       await sleep(40); if (v.bad) break; if (!first && ahead(v) > 0) { first = true; if (performance.now() - t1 < 6000) t1 = performance.now(); } const w = (performance.now() - t1) / 1000, a = ahead(v), n = speed(), B = MBIT[set][size]; up(.92 * Math.min(1, a / needS) * (v.readyState >= 2 ? 1 : .5));
@@ -151,20 +190,20 @@ async function load(set, progress, move) {
     }
     if (ok || size === "lo") break;
     log.push(`${size} не тянет, сеть ${speed().toFixed(1)}`); v.removeAttribute("src"); v.load(); v.remove(); delete vids[set + "-" + size]; if (v.bad) { order.splice(order.indexOf(size) + 1, 0, size + ""); v.bad = false; if (++retry > 2) break; }
-  }
+  } }
   if (v.readyState >= 2) v.style.opacity = 1; else v.addEventListener("loadeddata", () => { v.style.opacity = 1; }, {once: true});
   v.zero = true; if (v.size !== "lo") log.push(`сразу ${v.size}, сеть ${speed().toFixed(1)}`); need(0); if (move) { running = true; stopped = false; rate = 1; moved = performance.now() + 800; play(); }
   for (let prev = performance.now(), t2 = prev; ;) {
     await raf(); const now = performance.now(); if (move) step(now, Math.min(.1, (now - prev) / 1000)); prev = now; up(.92 + .08 * Math.min(1, frame / 4));
-    if (!move || frame > 3 || now - t2 > 6000) break;
+    if (!move || manual && v.readyState < 2 || frame > 3 || now - t2 > 6000) break;
   }
   up(1); shown = Math.round(performance.now()); nextTry = shown + 300; last = performance.now(); quiet();
 }
 /* потом, не мешая облёту: лёгкое видео про запас и карты этажей всего круга, чтобы этаж загорался под мышкой мгновенно */
 async function quiet() {
-  const calm = async (min = 7) => { while (document.hidden || document.body.classList.contains("away") || !act || busy || climbing || ahead(act) < min && !stopped) await sleep(400); };
+  const calm = async (min = 7) => { while (document.hidden || document.body.classList.contains("away") || !act || busy || climbing || (wk ? act.readyState < 4 : ahead(act) < min) && !stopped) await sleep(400); };
   await sleep(1500); for (const u of opt.warm || []) { await calm(3.8); await fetch(u, {priority: "low"}).then(r => r.blob(), () => 0); }
-  for (const t = performance.now(); act.size !== top && performance.now() - t < 30000;) await sleep(500); await calm(); if (act.size !== "lo") el(cur, "lo");      // запасное лёгкое — после того, как поднялись до самого чёткого
+  for (const t = performance.now(); act.size !== top && performance.now() - t < 30000;) await sleep(500); await calm(); if (act.size !== "lo" && !wk) el(cur, "lo");      // запасное лёгкое — после того, как поднялись до самого чёткого
   for (let i = 0; i < ALL / STEP; i += 3) { await calm(); const b = Math.round(frame / STEP); await Promise.all([0, 1, 2].map(k => fetch(`${DIR}id/${String((b + i + k) % (ALL / STEP)).padStart(3, "0")}.webp${VER}`, {priority: "low"}).then(r => r.blob(), () => 0))); await sleep(60); }
 }
 
