@@ -72,7 +72,7 @@ function speed() {                                                              
 }
 let climbing = false, worst = 0, shown = 0;
 async function climb() {                                                            // подняться на чёткое видео, когда оно скачано с запасом
-  const s = cur, B = MBIT[s], full = ahead(act) > 24, net = speed(), now0 = act.size, size = now0 === "md" ? (net > B.hi * 1.15 || full && (!net || net > B.hi * .85) ? "hi" : "") : top === "hi" && net > B.hi * 1.25 ? "hi" : net > B.md * 1.25 ? "md" : full ? (net ? "md" : top) : ""; if (!size) { if (performance.now() - mark0.t > 8000) mark0 = null; nextTry = performance.now() + 400; return; }
+  const s = cur, B = MBIT[s], full = ahead(act) > 13, net = speed(), now0 = act.size, size = now0 === "md" ? (net > B.hi * 1.15 || full && top === "hi" ? "hi" : "") : top === "hi" && net > B.hi * 1.25 ? "hi" : net > B.md * 1.25 ? "md" : full ? (net ? "md" : top) : ""; if (!size) { if (performance.now() - mark0.t > 8000) mark0 = null; nextTry = performance.now() + 400; return; }
   climbing = true; const b = el(s, size), t0 = performance.now(), sec = () => ((performance.now() - t0) / 1000).toFixed(1), fast = net > B[size] * 2.5 || full && !net, lead = fast ? 75 : 240; b.pause(); let ok = false;      // на средней сети даём чёткому видео 8 секунд форы
   let head = fast && frame < 200 && !b.zero && b.currentTime === 0; if (head) b.zero = true; else b.currentTime = at(frame + lead);      // в начале круга качаем с нуля, чтобы начало уже лежало в памяти к следующему обороту
   while (performance.now() - t0 < 4000 + lead * 34) {
