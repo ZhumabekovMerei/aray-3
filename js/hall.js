@@ -9,9 +9,10 @@ window.Hall = function (root, H, api) {
   const isFlat = r => r.startsWith("flat-"), num = r => +r.slice(5);
   const viewOf = r => isFlat(r) ? "d" + H.flats[num(r)].pos : r.startsWith("lift-") ? "lifts" : "hall";
   const port = () => innerWidth < innerHeight ? "_p" : "", src = (f, v) => `img/halls/${f}_${v}${port()}.webp?v=${H.v}`;
-  const seen = new Map(), load = u => { if (seen.has(u)) return seen.get(u); const i = new Image(); i.src = u; const p = i.decode().then(() => i, () => { seen.delete(u); return i; }); seen.set(u, p); return p; };      // один и тот же раскодированный кадр, без повторной работы
-  const grab = r => { const f = floorOf(r); return isPano(r) ? Pano.load(n => `img/halls/${f}_360_${n}${small ? "_s" : ""}.webp?v=${H.v}`) : load(src(f, viewOf(r))); };
-  function preload(r) { if (floorOf(r)) return grab(r).catch(() => {}); }
+  const seen = new Map(), load = (u, low) => { if (seen.has(u)) return seen.get(u); const i = new Image(); i.fetchPriority = low ? "low" : "high"; i.src = u; const p = i.decode().then(() => i, () => { seen.delete(u); return i; }); seen.set(u, p); return p; };      // один и тот же раскодированный кадр, без повторной работы
+  const grab = (r, low) => { const f = floorOf(r); return isPano(r) ? Pano.load(n => `img/halls/${f}_360_${n}${small ? "_s" : ""}.webp?v=${H.v}`, low) : load(src(f, viewOf(r)), low); };
+  function preload(r, low) { if (floorOf(r)) return grab(r, low).catch(() => {}); }
+  function files() { const a = []; for (const f of Object.keys(H.pano || {}).sort((a, b) => a - b)) for (const n of ["px", "nx", "pz", "nz", "py", "ny"]) a.push(`img/halls/${f}_360_${n}${small ? "_s" : ""}.webp?v=${H.v}`); return a; }
   function fit(w) { if (w.pano) return w.pano.size(); const a = w.port ? 9 / 16 : 16 / 9, W = innerWidth, h = Math.max(innerHeight, W / a), ww = h * a; w.W = ww; w.H = h; w.X = (W - ww) / 2; w.Y = (innerHeight - h) / 2 - (w.port && isFlat(w.r) ? h * .13 : 0); Object.assign(w.el.style, {width: ww + "px", height: h + "px", left: w.X + "px", top: w.Y + "px"}); tags(w); }
   const quad = (f, v, p, pos) => ((H.spots[`${f}_${v}${p}`] || {})[pos] || null);
   function mid(q) { const xs = q.map(p => p[0]), ys = q.map(p => p[1]); return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2, Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; }
@@ -60,7 +61,8 @@ window.Hall = function (root, H, api) {
     const my = ++tok, im = await grab(r), w = await make(r, im); if (my !== tok) { w.pano && w.pano.destroy(); return; }
     drop(world); wrap.innerHTML = ""; world = w; cur = r; note(r); wrap.appendChild(w.el); card(r); if (w.pano) { w.pano.size(); w.pano.turn(look[w.f] ?? 180, -4, 1, 1800); } else world.el.animate([{transform: "scale(1.09)"}, {transform: "none"}], {duration: 2200, easing: "cubic-bezier(.22,1,.36,1)"}); warm(r);
   }
-  function warm(r) { const f = floorOf(r); setTimeout(() => { if (cur === r) for (const n of H.floors[f].flats) load(src(f, "d" + H.flats[n].pos)); if (isPano(r) || r.startsWith("hall-")) load(src(f, "lifts")); if (isFlat(r) || r.startsWith("lift-")) preload(can360(f) ? "pano-" + f : "hall-" + f); if (isPano(r)) for (const k of [f + 1, f - 1]) if (can360(k)) preload("pano-" + k); }, 700); }
+  function warm(r) { const f = floorOf(r); setTimeout(async () => { const q = [H.floors[f].flats.map(n => () => load(src(f, "d" + H.flats[n].pos)))]; if (isPano(r) || r.startsWith("hall-")) q.push([() => load(src(f, "lifts"), 1)]); if (isFlat(r) || r.startsWith("lift-")) q.unshift([() => preload(can360(f) ? "pano-" + f : "hall-" + f, 1)]); if (isPano(r)) for (const k of [f + 1, f - 1]) if (can360(k)) q.push([() => preload("pano-" + k, 1)]);
+    for (const g of q) { if (cur !== r) return; await Promise.all(g.map(x => x())); } }, 250); }      // по очереди: сначала двери этого этажа, потом лифты, потом соседние этажи — нажатое не ждёт лишнего
   /* ---- переходы */
   const S = FX.S, glide = u => .5 - .5 * Math.cos(Math.PI * Math.min(1, Math.max(0, u))), mixn = (a, b, u) => a + (b - a) * u;
   const anim = (T, f) => { const t0 = performance.now(); return new Promise(ok => { const s = () => { const u = Math.min(1, (performance.now() - t0) / T); f(u); u < 1 ? requestAnimationFrame(s) : ok(); }; s(); }); };
@@ -127,5 +129,5 @@ window.Hall = function (root, H, api) {
   addEventListener("resize", () => { if (!world) return; if (world.port !== !!port() && !world.pano) show(cur); else fit(world); });
   const note = r => { if (!isFlat(r)) via[floorOf(r)] = r; };
   const main = n => can360(n) ? "pano-" + n : H.floors[n] ? "hall-" + n : "";      // главный вид этажа
-  return {floorOf, isFlat, isPano, back, preload, prepare, show, move, open, close, main, active: () => cur, off: () => { tok++; cur = null; }};
+  return {floorOf, isFlat, isPano, back, preload, files, prepare, show, move, open, close, main, active: () => cur, off: () => { tok++; cur = null; }};
 };

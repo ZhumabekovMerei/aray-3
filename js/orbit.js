@@ -102,7 +102,7 @@ async function light(s) {                                                       
   if (same.readyState < 3 && size !== "lo") { b = el(s, "lo"); b.currentTime = at(frame + (go ? 24 : 0)); for (const t = performance.now(); b.readyState < 3 && performance.now() - t < 6000;) await raf(); }
   const was = cur; cur = s; if (await swap(b, 1000, 3000)) nextTry = performance.now() + 700; else cur = was; lighting = false; loadPoster(s);
 }
-function loadPoster(s) { if (poster[s]) return poster[s]; const i = new Image(); poster[s] = i; i.src = `${DIR}${s}.jpg${VER}`; return i; }
+function loadPoster(s) { if (poster[s]) return poster[s]; const i = new Image(); poster[s] = i; i.fetchPriority = "low"; i.src = `${DIR}${s}.jpg${VER}`; return i; }
 /* каждый кадр: сторож. Видео обязано ехать; если браузер его остановил или данные кончились — чиним сами, не дожидаясь мыши */
 let had = 0, hadT = 0, fall = 0;                                                    // fall — на сколько секунд тает запас за полсекунды
 let qa = null, bad = 0;
@@ -159,8 +159,9 @@ async function load(set, progress, move) {
 }
 /* потом, не мешая облёту: лёгкое видео про запас и карты этажей всего круга, чтобы этаж загорался под мышкой мгновенно */
 async function quiet() {
-  const calm = async () => { while (document.hidden || !act || busy || climbing || ahead(act) < 7 && !stopped) await sleep(400); };
-  await sleep(2500); for (const t = performance.now(); act.size !== top && performance.now() - t < 30000;) await sleep(500); await calm(); if (act.size !== "lo") el(cur, "lo");      // запасное лёгкое — после того, как поднялись до самого чёткого
+  const calm = async (min = 7) => { while (document.hidden || document.body.classList.contains("away") || !act || busy || climbing || ahead(act) < min && !stopped) await sleep(400); };
+  await sleep(1500); for (const u of opt.warm || []) { await calm(3.8); await fetch(u, {priority: "low"}).then(r => r.blob(), () => 0); }
+  for (const t = performance.now(); act.size !== top && performance.now() - t < 30000;) await sleep(500); await calm(); if (act.size !== "lo") el(cur, "lo");      // запасное лёгкое — после того, как поднялись до самого чёткого
   for (let i = 0; i < ALL / STEP; i += 3) { await calm(); const b = Math.round(frame / STEP); await Promise.all([0, 1, 2].map(k => fetch(`${DIR}id/${String((b + i + k) % (ALL / STEP)).padStart(3, "0")}.webp${VER}`, {priority: "low"}).then(r => r.blob(), () => 0))); await sleep(60); }
 }
 

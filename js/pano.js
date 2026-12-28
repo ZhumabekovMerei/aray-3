@@ -10,9 +10,9 @@ window.Pano = (() => {
     vec2 P=(v*vec2(.5,-.5)+.5)*S,a=abs(P-b.xy)-b.zw+q.x;float D=length(max(a,0.))+min(max(a.x,a.y),0.)-q.x,s=(1.-smoothstep(-q.y,q.y,D))*l.y,g=exp(-abs(D)/q.w)*q.z;gl_FragColor=vec4(c*s*(1.-.18*q.z)*(1.-.5*g)+vec3(1.,.76,.42)*g,clamp(s+g*.6,0.,1.));}`;
   let can = null;
   const ok = () => { if (can === null) { try { const g = document.createElement("canvas").getContext("webgl", {failIfMajorPerformanceCaveat: true}); can = !!g; if (g) g.getExtension("WEBGL_lose_context")?.loseContext(); } catch (e) { can = false; } } return can; };
-  function load(url) {                                 // url(грань) → шесть раскодированных картинок; храним несколько этажей в сжатом виде (по 400 КБ), чтобы соседний открывался сразу
+  function load(url, low) {                                 // url(грань) → шесть раскодированных картинок; храним несколько этажей в сжатом виде (по 400 КБ), чтобы соседний открывался сразу
     const key = url("px"); if (cache.has(key)) return cache.get(key);
-    const p = Promise.all(FACES.map(n => fetch(url(n)).then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); }))); p.catch(() => cache.delete(key));
+    const p = Promise.all(FACES.map(n => fetch(url(n), {priority: low ? "low" : "high"}).then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); }))); p.catch(() => cache.delete(key));
     while (cache.size > 3) cache.delete(cache.keys().next().value); cache.set(key, p); return p;
   }
   async function create(host, blobs, o) {              // o: doors {n: четырёхугольник [азимут, высота]}, yaw, lite, click(n), label(n)

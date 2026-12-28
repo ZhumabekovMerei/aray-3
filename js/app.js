@@ -39,6 +39,7 @@ async function boot() {
   HD = await hd; if (HD) HL = Hall($("#hall"), HD, {go, lite: LITE, calm: REDUCED, apt: (n, i) => { const t = planType(n); return t && t.apts[i]; }, want: i => { wantApt = i; }});
   buildFloorList(); const o = M.orbit; O.set({a0: o.a0, r: o.r, h: o.h, lens: o.lens, center: o.center});
   await Promise.all([ready, fonts]); if (move) { intro = {t: 0, dur: 5.5}; push = .15; aim = [0, 0, 32]; }
+  if (!(navigator.connection && navigator.connection.saveData)) O.set({warm: [...Object.values(SCENES).map(x => viewSrc(x.views[0])), ...(HL ? HL.files() : [])]});      // пока дом крутится, заранее и тихо качаем то, на что могут нажать
   const first = ROUTE(alias(location.hash.replace("#", "") || "home"));                      // открыли сразу страницу этажа, холла или двора — показываем её без пролёта, но уже загруженной
   if (first !== "home") { route = first; aim = aimOf(first); push = FAR; document.body.classList.add("away"); navOn(first); await preload(first); showPage(first); await wait(150); }
   prev = performance.now(); requestAnimationFrame(tick); await wait(120); $("#loader").classList.add("done"); document.body.classList.add("ready");
@@ -203,7 +204,7 @@ async function through(was, r) {                     // переходы, где
   }
 }
 /* картинка двора, въезда или входа раскрывается из этого места на доме (и обратно) */
-const viewImg = async r => { const i = new Image(); i.src = viewSrc(SCENES[r].views[0]); await i.decode(); return i; };
+const viewImg = async r => { const i = new Image(); i.fetchPriority = "high"; i.src = viewSrc(SCENES[r].views[0]); await i.decode(); return i; };
 async function bloom(r, rect, back) {
   if (REDUCED || !window.FX) return false; const p = $("#scene"); let im; try { im = back ? scImgs[scI] : await viewImg(r); } catch (e) { return false; }
   const done = await FX.run({to: im, rect, back, weak: LITE, ms: back ? 1700 : 2000, start: () => { if (back) hide(p); else { p.style.transition = "none"; } }, step: u => { if (!back && u > .8 && !p.classList.contains("on")) { sceneText(r); still(r); p.classList.add("on"); p.setAttribute("aria-hidden", "false"); } }});
@@ -460,8 +461,9 @@ function locator(n) {
 /* ---------- сцены: двор, въезд, вход, паркинг */
 let scImgs = [$("#sc-a"), $("#sc-b")], scI = 0, viewTok = 0, curScene = null, curView = 0;
 const viewSrc = v => `img/views/${v}_${mixTo > 0.5 && v !== "Кам_Паркинг-1" ? "night" : "day"}.webp?v=2`;
+const thumb = v => viewSrc(v).replace("views/", "views/t/");
 function preload(r) {                                // готово, когда картинка новой страницы скачана и раскодирована (ждём не дольше 6 с)
-  let p = null; if (hallOf(r)) p = HL.preload(r); else if (SCENES[r]) { const i = new Image(); i.src = viewSrc(SCENES[r].views[0]); p = i.decode().catch(() => {}); }
+  let p = null; if (hallOf(r)) p = HL.preload(r); else if (SCENES[r]) { const i = new Image(); i.fetchPriority = "high"; i.src = viewSrc(SCENES[r].views[0]); p = i.decode().catch(() => {}); }
   return Promise.race([p || Promise.resolve(), wait(6000)]);
 }
 async function wave(src) {                            // волна света меняет один кадр сцены на другой
@@ -476,7 +478,7 @@ function sceneText(r) {
   const S = SCENES[r]; curScene = r;
   $("#sc-eyebrow").textContent = S.eyebrow; $("#sc-title").textContent = S.title; $("#sc-text").textContent = S.text;
   const th = $("#sc-thumbs"); th.innerHTML = "";
-  S.views.forEach((v, i) => { const b = document.createElement("button"); b.style.backgroundImage = `url("${viewSrc(v)}")`; b.title = "Сменить ракурс";
+  S.views.forEach((v, i) => { const b = document.createElement("button"); b.style.backgroundImage = `url("${thumb(v)}")`; b.title = "Сменить ракурс";
     b.onclick = () => setView(i); th.appendChild(b); });
   $("#sc-plan").hidden = !S.plan;
 }
@@ -492,7 +494,7 @@ async function setView(i, r = curScene) {
   next.style.zIndex = 2; prevI.style.zIndex = 1;
   requestAnimationFrame(() => { if (tok !== viewTok) return; next.classList.add("on"); setTimeout(() => { if (tok === viewTok) next.classList.add("drift"); }, 2400); setTimeout(() => { if (tok === viewTok) prevI.classList.remove("on", "drift"); }, 1700); });
 }
-function refreshScene() { document.querySelectorAll("#sc-thumbs button").forEach((b, i) => b.style.backgroundImage = `url("${viewSrc(SCENES[curScene].views[i])}")`); setView(curView); }
+function refreshScene() { document.querySelectorAll("#sc-thumbs button").forEach((b, i) => b.style.backgroundImage = `url("${thumb(SCENES[curScene].views[i])}")`); setView(curView); }
 $("#sc-plan").onclick = () => { const p = $("#park"); p.hidden = false; parkPlan(); requestAnimationFrame(() => p.classList.add("on")); };
 $("#pp-close").onclick = () => { const p = $("#park"); p.classList.remove("on"); setTimeout(() => p.hidden = true, 900); };
 
@@ -540,7 +542,7 @@ function setLight(m) {
 }
 document.querySelectorAll(".dn button").forEach(b => b.onclick = () => setLight(b.dataset.light));
 setInterval(tickClock, 15000); tickClock();
-window.ARAY = {state: () => ({mixTo, route, busy, hov, hl, ha, push, idleT, ...O.info()}), seek: k => { hold = true; intro = null; push = 0; return O.seek(k); }, free: () => { hold = false; idleT = 9; }};      // для проверки из консоли
+window.ARAY = {state: () => ({mixTo, route, busy, hov, hl, ha, push, idleT, ...O.info(), moving: busy}), seek: k => { hold = true; intro = null; push = 0; return O.seek(k); }, free: () => { hold = false; idleT = 9; }};      // для проверки из консоли
 
 boot().catch(e => { console.error(e); $("#loader-pct").textContent = "Не удалось загрузить облёт: " + e.message; });
 })();
