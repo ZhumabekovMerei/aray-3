@@ -10,9 +10,9 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Manrope:wght@400;500;600&display=swap" rel="stylesheet" id="gfonts" media="print" onload="this.media='all'">
 <link rel="preload" href="data/model.json" as="fetch" crossorigin>
-<link rel="preload" href="js/orbit.js?v=19" as="script">
-<link rel="preload" href="js/app.js?v=16" as="script">
-<link rel="stylesheet" href="css/style.css?v=12">
+<link rel="preload" href="js/orbit.js?v=21" as="script">
+<link rel="preload" href="js/app.js?v=18" as="script">
+<link rel="stylesheet" href="css/style.css?v=13">
 </head>
 <body>
 
@@ -85,7 +85,7 @@
         <div><dt id="f-wl">Окна</dt><dd id="f-win">на 4 стороны</dd></div>
       </dl>
       <p class="note" id="f-note">Планировки квартир появятся, когда будут загружены поэтажные планы. Сейчас показан контур этажа по модели.</p>
-      <a class="f-hall" id="f-hall" hidden><i></i><span><b>Войти на этаж</b>Холл, лифты и двери квартир</span></a>
+      <a class="f-hall" id="f-hall" hidden><i></i><span><b>Войти на этаж</b>Обзор 360°, лифты и двери квартир</span></a>
       <div class="apts" id="f-apts"></div>
       <div class="f-nav">
         <button id="f-up" aria-label="Этаж выше"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button>
@@ -125,9 +125,10 @@
 </section>
 
 <svg id="lift" aria-hidden="true"><polygon/><polygon/></svg>
-<script src="js/orbit.js?v=19"></script>
-<script src="js/pano.js?v=2"></script>
-<script src="js/hall.js?v=8"></script>
-<script src="js/app.js?v=16"></script>
+<script src="js/orbit.js?v=21"></script>
+<script src="js/fx.js?v=1"></script>
+<script src="js/pano.js?v=3"></script>
+<script src="js/hall.js?v=9"></script>
+<script src="js/app.js?v=18"></script>
 </body>
 </html>

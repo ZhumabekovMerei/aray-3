@@ -132,7 +132,7 @@ T["A"] = {
 
 # этажи 7–8: 3а, 3б (зеркало 3а), 2а, 2б (зеркало 2а)
 T["B"] = {
-    "floors": [7, 8], "src": "план_3.jpg", "marks": "+20,100 · +23,400",
+    "floors": [], "src": "план_3.jpg", "marks": "+20,100 · +23,400",
     "apts": [
         apt("3а", 135.15, 82.09, kv_3a({"gost": 36.77, "prih": 12.33, "sp1": 18.67, "kuh": 16.04, "sp2": 26.65, "su1": 6.16, "su2": 6.75})),
         apt("3б", 134.19, 81.77, setp(mirror(kv_3a({"gost": 36.45, "prih": 12.33, "sp1": 18.67, "kuh": 16.05, "sp2": 26.65, "su1": 5.81, "su2": 6.39})), "Лоджия", 5.58, a=5.70)),
@@ -309,6 +309,18 @@ _a = copy.deepcopy(T["A"]); _x, _y = _a["apts"][2], _a["apts"][3]
 _a["apts"] = _a["apts"][:2]+[dict(_x, id="2а + 1а", total=round(_x["total"]+_y["total"], 2), living=round(_x["living"]+_y["living"], 2), rooms=_x["rooms"]+_y["rooms"], name="3-комнатная", n=3,
                                   note="Объединены две квартиры с чертежа: 2а и 1а. Площадь — их сумма, стены показаны как на чертеже.")]
 T["A2"] = dict(_a, floors=[4, 5])
+
+
+def merge(key, idx, **kw):                                # объединить квартиры idx листа key в одну
+    t = copy.deepcopy(T[key]); g = [t["apts"][i] for i in idx]
+    one = dict(g[0], id=" + ".join(a["id"] for a in g), total=round(sum(a["total"] for a in g), 2), living=round(sum(a["living"] for a in g), 2), rooms=[r for a in g for r in a["rooms"]], **kw)
+    t["apts"] = [a for i, a in enumerate(t["apts"]) if i not in idx] + [one]
+    return t
+
+
+# 7 и 8 этажи по чертежу одинаковые (по четыре квартиры), а дверей с номерами меньше: на 8 — три (20, 21, 22), на 7 — одна (19)
+T["B8"] = dict(merge("B", [2, 3], name="4-комнатная", n=4, note="На чертеже здесь две квартиры, 2а и 2б, а дверь одна. Площадь — их сумма, стены показаны как на чертеже."), floors=[8])
+T["B7"] = dict(merge("B", [0, 1, 2, 3], name="весь этаж", n=10, note="На чертеже здесь четыре квартиры, а дверь с номером одна. Площадь — сумма всех четырёх, стены показаны как на чертеже."), floors=[7])
 
 
 def main():
