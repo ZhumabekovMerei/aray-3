@@ -25,7 +25,7 @@ window.Pano = (() => {
     function basis() { const a = yaw * RAD, e = el * RAD, sa = Math.sin(a), ca = Math.cos(a), se = Math.sin(e), ce = Math.cos(e); return {f: [sa * ce, ca * ce, se], r: [ca, -sa, 0], u: [-sa * se, -ca * se, ce]}; }      // азимут — по часовой стрелке от двора
     const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     const doors = Object.entries(o.doors).map(([n, q]) => {
-      const g = document.createElementNS("http://www.w3.org/2000/svg", "polygon"), b = document.createElement("a"), far = Math.abs(q[1][0] - q[0][0]) < 3; svg.append(g); host.append(b); b.href = "#flat-" + n; b.className = "dtag" + (far ? " far" : ""); b.innerHTML = `<b>${n}</b><span>кв.</span>`; b.draggable = false;
+      const g = document.createElementNS("http://www.w3.org/2000/svg", "polygon"), b = document.createElement("a"), far = Math.abs(q[1][0] - q[0][0]) < 3; svg.append(g); host.append(b); b.href = "#flat-" + n; b.className = "dtag" + (far ? " far" : ""); b.innerHTML = o.label(+n); b.draggable = false;
       const on = s => { if (down && moved) s = false; g.classList.toggle("on", s); b.classList.toggle("on", s); }; g.onpointerenter = b.onpointerenter = () => on(true); g.onpointerleave = b.onpointerleave = () => on(false);
       return {n, g, b, d: q.map(([a, e]) => [Math.sin(a * RAD) * Math.cos(e * RAD), Math.cos(a * RAD) * Math.cos(e * RAD), Math.sin(e * RAD)]), mid: (q[0][0] + q[1][0]) / 2, e: (q[0][1] + q[2][1]) / 2, w: Math.abs(q[1][0] - q[0][0])};
     });

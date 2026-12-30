@@ -4,6 +4,7 @@
 window.Hall = function (root, H, api) {
   const $ = s => root.querySelector(s), wrap = $(".hw"), NS = "http://www.w3.org/2000/svg", wait = ms => new Promise(r => setTimeout(r, ms));
   let cur = null, world = null, tok = 0, via = {}, look = {}, hinted = false;                       // via — откуда подошли к двери, look — куда смотрели в обзоре
+  const nn = n => !!H.flats[n].nn;      // nn — дверь без номера
   const isPano = r => r.startsWith("pano-"), can360 = n => !!(H.pano && H.pano[n]) && Pano.ok(), small = api.lite || matchMedia("(pointer:coarse)").matches;
   const floorOf = r => { const m = /^(hall|lift|pano|flat)-(\d+)$/.exec(r); if (!m) return 0; const n = +m[2]; return m[1] !== "flat" ? (H.floors[n] && (m[1] !== "pano" || can360(n)) ? n : 0) : (H.flats[n] ? H.flats[n].floor : 0); };
   const isFlat = r => r.startsWith("flat-"), num = r => +r.slice(5);
@@ -22,7 +23,7 @@ window.Hall = function (root, H, api) {
   async function make360(r, blobs) {
     const f = floorOf(r), el = document.createElement("div"), w = {el, r, f, v: "pano", port: !!port(), tags: []}; el.className = "world pano"; const doors = {}; for (const n of H.floors[f].flats) doors[n] = H.pano[f][H.flats[n].pos];
     const hint = document.createElement("div"); hint.className = "phint" + (hinted ? " off" : ""); hint.textContent = "Потяните картинку, чтобы осмотреться"; el.append(hint);
-    w.pano = await Pano.create(el, blobs, {doors, yaw: look[f] ?? 158, weak: api.lite, click: n => api.go("flat-" + n), used: () => { hinted = true; hint.classList.add("off"); }, lost: () => { if (world === w) api.go("hall-" + f); }}); return w;
+    w.pano = await Pano.create(el, blobs, {doors, label: n => nn(n) ? "<b>?</b><span>без номера</span>" : `<b>${n}</b><span>кв.</span>`, yaw: look[f] ?? 158, weak: api.lite, click: n => api.go("flat-" + n), used: () => { hinted = true; hint.classList.add("off"); }, lost: () => { if (world === w) api.go("hall-" + f); }}); return w;
   }
   async function make(r, im) {
     if (isPano(r)) return make360(r, im);
@@ -31,7 +32,7 @@ window.Hall = function (root, H, api) {
       const svg = document.createElementNS(NS, "svg"); svg.setAttribute("viewBox", "0 0 1 1"); svg.setAttribute("preserveAspectRatio", "none"); el.appendChild(svg);
       for (const n of H.floors[f].flats) {
         const F = H.flats[n], q = quad(f, v, p, F.pos); if (!q) continue; if (v === "lifts" && F.pos !== 2 && F.pos !== 3) continue; const hid = F.pos === 2 && v === "hall";      // дверь за лифтами с этой точки не видна — у неё только подпись
-        const b = document.createElement("a"); b.href = "#flat-" + n; b.className = "dtag" + (hid ? " far" : ""); b.innerHTML = `<b>${n}</b><span>${hid ? "за лифтами" : "кв."}</span>`; el.appendChild(b); w.tags.push({el: b, q, edge: hid});
+        const b = document.createElement("a"); b.href = "#flat-" + n; b.className = "dtag" + (hid ? " far" : ""); b.innerHTML = `<b>${nn(n) ? "?" : n}</b><span>${hid ? "за лифтами" : nn(n) ? "без номера" : "кв."}</span>`; el.appendChild(b); w.tags.push({el: b, q, edge: hid});
         if (hid) continue;
         const g = document.createElementNS(NS, "polygon"); g.setAttribute("points", [q[0], q[1], q[3], q[2]].map(c => c[0] + "," + c[1]).join(" ")); svg.appendChild(g);
         const on = s => { g.classList.toggle("on", s); b.classList.toggle("on", s); };
@@ -45,14 +46,14 @@ window.Hall = function (root, H, api) {
     const f = floorOf(r), c = $(".hcard"), strip = $(".hstrip"); let h;
     if (isFlat(r)) {
       const n = num(r), F = H.flats[n], a = api.apt(f, F.apt) || {}, rooms = a.n || parseInt(a.id), kind = /[а-я]/.test(a.id || "") ? " · тип " + a.id : "";
-      h = `<div class="eyebrow">${f} этаж${kind}</div><h2>Квартира ${n}</h2>${a.total ? `<dl>${rooms ? `<div><dt>Комнат</dt><dd>${rooms}</dd></div>` : ""}<div><dt>Общая</dt><dd>${fa(a.total)} м²</dd></div>${a.living ? `<div><dt>Жилая</dt><dd>${fa(a.living)} м²</dd></div>` : ""}</dl>` : "<p>Чертежа этого этажа пока нет, поэтому площадь не указана.</p>"}
+      h = `<div class="eyebrow">${f} этаж${kind}</div><h2>${nn(n) ? "Дверь без номера" : "Квартира " + n}</h2>${F.part ? `<p>По проекту здесь одна квартира на ${fa(api.apt(f, F.part).total)} м², а дверей две: ${H.floors[f].flats.filter(k => H.flats[k].part === F.part).join(" и ")}. Площадь каждой не указана.</p>` : f === 15 ? "<p>Двухуровневая: 15 и 16 этажи. Чертежа квартир пока нет, поэтому площадь не указана.</p>" : a.total ? `<dl>${rooms ? `<div><dt>Комнат</dt><dd>${rooms}</dd></div>` : ""}<div><dt>Общая</dt><dd>${fa(a.total)} м²</dd></div>${a.living ? `<div><dt>Жилая</dt><dd>${fa(a.living)} м²</dd></div>` : ""}</dl>` : "<p>Чертежа этого этажа пока нет, поэтому площадь не указана.</p>"}
       <div class="own"><svg viewBox="0 0 24 24"><path d="M7 11V8a5 5 0 0 1 10 0v3M5.5 11h13v9h-13z"/></svg><div><b>Собственник</b><span>Данные закрыты<em>. Откроются после входа для сотрудников ОСИ.</em></span></div></div>
       ${a.total ? `<a class="hbtn" href="#floor-${f}" data-apt="${F.apt}">Планировка квартиры</a>` : ""}`;
-    } else h = `<div class="eyebrow">${r.startsWith("lift-") ? "Лифтовой холл" : isPano(r) ? "Обзор 360°" : "Холл этажа"}</div><h2>${f} этаж</h2><p>Нажмите на дверь, чтобы подойти к квартире.</p>${!isPano(r) && can360(f) ? `<a class="hbtn" href="#pano-${f}">Осмотреться на 360°</a>` : isPano(r) ? `<a class="hbtn" href="#floor-${f}">План этажа</a>` : ""}`;
+    } else h = `<div class="eyebrow">${r.startsWith("lift-") ? "Лифтовой холл" : isPano(r) ? "Обзор 360°" : "Холл этажа"}</div><h2>${f} этаж</h2><p>${f === 15 ? "Нижний уровень двухуровневых квартир, второй уровень на 16 этаже. " : ""}Нажмите на дверь, чтобы подойти к квартире.</p>${!isPano(r) && can360(f) ? `<a class="hbtn" href="#pano-${f}">Осмотреться на 360°</a>` : isPano(r) ? `<a class="hbtn" href="#floor-${f}">План этажа</a>` : ""}`;
     c.classList.toggle("flat", isFlat(r)); c.innerHTML = h;
     const pl = c.querySelector("[data-apt]"); if (pl) pl.onclick = () => api.want(+pl.dataset.apt);
     const FS = Object.keys(H.floors).map(Number).sort((x, y) => x - y), step = (d, t, p) => { const k = FS[FS.indexOf(f) + d]; return `<a class="st${k ? "" : " off"}" ${k ? `href="#${isPano(r) && can360(k) ? "pano" : "hall"}-${k}"` : 'aria-disabled="true"'} aria-label="${t}"><svg viewBox="0 0 24 24"><path d="${p}"/></svg></a>`; };
-    strip.innerHTML = H.floors[f].flats.map(n => `<a href="#flat-${n}" class="${r === "flat-" + n ? "on" : ""}" aria-label="Квартира ${n}">${n}</a>`).join("") + `<a href="#lift-${f}" class="fl${r.startsWith("lift-") ? " on" : ""}">Лифты</a>` + (can360(f) ? `<a href="#pano-${f}" class="fl${isPano(r) ? " on" : ""}">360°</a>` : "") + "<i></i>" + step(-1, "Этаж ниже", "M6 9l6 6 6-6") + `<b>${f} эт.</b>` + step(1, "Этаж выше", "M6 15l6-6 6 6");
+    strip.innerHTML = H.floors[f].flats.map(n => `<a href="#flat-${n}" class="${r === "flat-" + n ? "on" : ""}" aria-label="${nn(n) ? "Дверь без номера" : "Квартира " + n}">${nn(n) ? "?" : n}</a>`).join("") + `<a href="#lift-${f}" class="fl${r.startsWith("lift-") ? " on" : ""}">Лифты</a>` + (can360(f) ? `<a href="#pano-${f}" class="fl${isPano(r) ? " on" : ""}">360°</a>` : "") + "<i></i>" + step(-1, "Этаж ниже", "M6 9l6 6 6-6") + `<b>${f} эт.</b>` + step(1, "Этаж выше", "M6 15l6-6 6 6");
     const bk = back(r); $(".hback span").textContent = bk === "home" ? "К облёту" : bk.startsWith("floor-") ? "К плану этажа" : "В холл"; $(".hback").setAttribute("href", bk === "home" ? "#" : "#" + bk);
   }
   const back = r => { const f = floorOf(r); return isPano(r) ? "home" : r.startsWith("hall-") ? "floor-" + f : isFlat(r) && via[f] || (can360(f) ? "pano-" : "hall-") + f; };

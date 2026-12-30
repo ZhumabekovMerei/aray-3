@@ -253,21 +253,22 @@ function showFloor(n, dir) {
     curFloor = n;
     $("#f-num").textContent = n;
     const t = planType(n), z = PL && PL.z[n];
-    $("#f-kind").textContent = n === 1 ? "первый этаж · вход" : t && t.kind === "tech" ? "технический этаж" : fl.mansard ? "мансардный этаж" : "жилой этаж";
+    $("#f-kind").textContent = n === 1 ? "первый этаж · вход" : n === 15 ? "двухуровневые квартиры · нижний уровень" : n === 16 ? "двухуровневые квартиры · верхний уровень" : fl.mansard ? "мансардный этаж" : "жилой этаж";
     $("#f-z").textContent = z != null ? `${z > 0 ? "+" : "±"}${z.toFixed(3).replace(".", ",")}` : `${fl.z0 > 0 ? "+" : ""}${fmt(fl.z0)} м`;
     $("#f-h").textContent = z != null && n < 15 ? (n === 1 ? "3,6 м" : "3,3 м") : `${fmt(fl.z1 - fl.z0)} м`;
     const res = t ? t.apts.filter(a => a.kind !== "office") : [];
     const kv = t && !t.kind;
     $("#f-wl").textContent = kv || (t && t.apts.length) ? "Квартир" : "Окна";
-    $("#f-win").textContent = kv || (t && t.apts.length) ? `${res.length}` : t && t.kind === "tech" ? "слуховые" : fl.mansard ? "круглые и слуховые окна" : "на 4 стороны";
+    $("#f-win").textContent = kv || (t && t.apts.length) ? `${res.length}` : fl.mansard ? "круглые и слуховые окна" : "на 4 стороны";
     if (HD && HD.floors[n] && res.length === (t ? t.apts.length : 0)) { $("#f-wl").textContent = "Квартир"; $("#f-win").textContent = HD.floors[n].flats.length; }      // сколько дверей с номерами на самом деле
-    $("#f-note").textContent = t && t.kind === "tech" ? "Технический этаж под кровлей: лестница, лифты и венткамеры."
+    $("#f-note").textContent = n === 15 ? "15 и 16 этажи соединены: квартиры здесь двухуровневые. На плане — проект, где на этой отметке был технический этаж. Чертежа самих квартир пока нет."
+      : n === 16 ? "Верхний уровень квартир 15 этажа, вход в них с 15 этажа. Чертежа пока нет, показан контур по модели."
       : t && t.kind === "empty" ? `Чертёж ${n} этажа пока не прислан — показаны стены, общие для этажей 3–14.`
       : n === 6 ? "Планировка как на 3 этаже: отдельного листа для 6 этажа в чертежах нет. " + tap("Наведите", "Нажмите") + " на квартиру — покажем комнаты и площади."
       : t ? tap("Наведите", "Нажмите") + " на квартиру — покажем комнаты и площади. План снят с рабочих чертежей, площади — по чертежу."
       : `Чертёж ${n} этажа пока не прислан. Показан контур этажа по модели.`;
     $("#f-up").disabled = n >= 16; $("#f-down").disabled = n <= 1;
-    const hb = $("#f-hall"); hb.hidden = !(HD && HD.floors[n]); hb.href = "#" + (HL ? HL.main(n) : "hall-" + n); hb.querySelector("i").style.backgroundImage = hb.hidden ? "" : `url("img/halls/${n}_hall.webp?v=${HD.v}")`;
+    const hb = $("#f-hall"), hn = n === 16 ? 15 : n; hb.hidden = !(HD && HD.floors[hn]); hb.href = "#" + (HL ? HL.main(hn) : "hall-" + hn); hb.querySelector("b").textContent = n === 16 ? "Войти с 15 этажа" : "Войти на этаж"; hb.querySelector("i").style.backgroundImage = hb.hidden ? "" : `url("img/halls/${hn}_hall.webp?v=${HD.v}")`;
     plan(n); if (!busy) locator(n); else setTimeout(() => { if (route === `floor-${n}` && !busy) locator(n); }, 2600);
   };
   if (!dir) return apply();
@@ -355,6 +356,7 @@ function inset(P, d) {                              // сдвиг прямоуг
 }
 const fa = v => v.toFixed(2).replace(".", ",");
 const aptKind = a => a.name ? a.name : a.kind === "office" ? "Офис" : /^\d/.test(a.id) ? `${a.id[0]}-комнатная` : a.id;
+const partOf = (n, id) => { const f = HD && HD.floors[n]; return f && id ? f.flats.filter(k => HD.flats[k].part === id) : []; };      // одна квартира по проекту, а дверей две
 const flatNo = (n, id) => { const f = HD && HD.floors[n]; return f ? f.flats.find(k => HD.flats[k].apt === id) || 0 : 0; };
 let selApt = -1;
 function drawPlan(n) {
@@ -385,9 +387,9 @@ function drawPlan(n) {
   const gs = t.apts.map((a, i) => {
     const ga = el("g", {class: "apt" + (a.kind === "office" ? " office" : ""), "data-i": i}, g);
     a.rooms.forEach(r => room(r, ga));
-    const [x, y] = a.at, w = Math.max(2.1, (flatNo(n, i) ? 1 : a.id.length) * 0.62 + 1.1), b = el("g", {class: "badge", transform: `translate(${x},${y})`}, ga);
+    const [x, y] = a.at, two = partOf(n, i).join("·"), w = Math.max(2.1, (flatNo(n, i) ? 1 : (two || a.id).length) * 0.62 + 1.1), b = el("g", {class: "badge", transform: `translate(${x},${y})`}, ga);
     el("rect", {x: -w / 2, y: -0.72, width: w, height: 1.44, rx: 0.72}, b);
-    el("text", {x: 0, y: 0.36, class: "bt"}, b).textContent = flatNo(n, i) || a.id;
+    el("text", {x: 0, y: 0.36, class: "bt"}, b).textContent = flatNo(n, i) || two || a.id;
     ga.onmouseenter = () => hiApt(i, true); ga.onmouseleave = () => hiApt(-1, true);
     ga.onclick = e => { e.stopPropagation(); hiApt(selApt === i ? -1 : i); };
     return ga;
@@ -407,9 +409,9 @@ function drawPlan(n) {
   const list = $("#f-apts"); list.innerHTML = "";
   t.apts.forEach((a, i) => {
     const b = document.createElement("button"); b.dataset.i = i;
-    b.innerHTML = `<b>${flatNo(n, i) || a.id}</b><span>${flatNo(n, i) ? "кв. · " : ""}${aptKind(a)}</span><em>${fa(a.total)} м²</em>`;
+    b.innerHTML = `<b>${flatNo(n, i) || partOf(n, i).join("·") || a.id}</b><span>${flatNo(n, i) || partOf(n, i).length ? "кв. · " : ""}${aptKind(a)}</span><em>${fa(a.total)} м²</em>`;
     b.onmouseenter = () => hiApt(i, true); b.onmouseleave = () => hiApt(-1, true); b.onclick = () => hiApt(selApt === i ? -1 : i);
-    if (HD && HD.floors[n]) b.style.order = flatNo(n, i) || 999; list.appendChild(b);
+    if (HD && HD.floors[n]) b.style.order = flatNo(n, i) || partOf(n, i)[0] || 999; list.appendChild(b);
   });
   const w0 = wantApt ?? -1; wantApt = null; hiApt(w0);
   function hiApt(i, hover) {
@@ -421,13 +423,13 @@ function drawPlan(n) {
     const card = $("#f-card");
     let html;
     if (show < 0 && t.kind === "empty") html = `<div class="eyebrow">Планировка</div><h3>Нет чертежа</h3><p>Пришлите фото плана ${n} этажа — квартиры появятся здесь так же, как на соседних этажах.</p>`;
-    else if (show < 0) html = t.kind === "tech" ? `<div class="eyebrow">Технический этаж</div><h3>+46,610</h3><ul>${t.common.filter(r => r.a).map(r => `<li><span>${r.n}</span><span>${fa(r.a)}</span></li>`).join("")}</ul><p>Над жилыми этажами: инженерное оборудование, выход на кровлю по лестнице.</p>`
+    else if (show < 0) html = t.kind === "tech" ? `<div class="eyebrow">Двухуровневые квартиры</div><h3>15 и 16 этажи</h3><p>По проекту на отметке +46,610 был технический этаж:</p><ul>${t.common.filter(r => r.a).map(r => `<li><span>${r.n}</span><span>${fa(r.a)}</span></li>`).join("")}</ul><p>На деле здесь нижний уровень квартир, второй уровень на 16 этаже.</p>`
       : `<div class="eyebrow">Планировка</div><h3>Выберите квартиру</h3><p>${tap("Наведите курсор на квартиру на плане или в списке слева, нажмите — чтобы закрепить.", "Нажмите на квартиру на плане или в списке ниже.")}</p><p>Отметки этажей: ${n === 6 ? "+16,800" : t.marks}</p>`;
     else {
       const i = show, a = t.apts[show], rows = a.rooms.filter(r => r.a).sort((p, q) => (p.k === "out") - (q.k === "out")).map(r => `<li class="${r.k === "out" ? "o" : ""}"><span>${r.n}</span><span>${fa(r.a)}</span></li>`).join("");
       html = `<div class="eyebrow">${a.kind === "office" ? (flatNo(n, i) ? "На чертеже — офис" : "Коммерческое помещение") : "Квартира"}${/[а-я]/.test(a.id) ? " · тип " + a.id : ""}</div>
-      <h3>${flatNo(n, i) ? "Квартира " + flatNo(n, i) : aptKind(a)}</h3><div class="ar"><span><b>${fa(a.total)}</b> м² общая</span>${a.living ? `<span><b>${fa(a.living)}</b> м² жилая</span>` : ""}</div><ul>${rows}</ul>
-      ${a.kind === "office" ? "" : "<p>Лоджии и балконы входят в общую площадь с коэффициентом 0,5.</p>"}${a.note ? `<p>${a.note}</p>` : ""}${flatNo(n, i) ? `<a class="hbtn" href="#flat-${flatNo(n, i)}">Подойти к двери</a>` : HD && HD.floors[n] ? "<p>Своей двери с номером на этаже нет: возможно, объединена с соседней квартирой.</p>" : ""}`;
+      <h3>${flatNo(n, i) ? "Квартира " + flatNo(n, i) : partOf(n, i).length ? "Квартиры " + partOf(n, i).join(" и ") : aptKind(a)}</h3><div class="ar"><span><b>${fa(a.total)}</b> м² общая</span>${a.living ? `<span><b>${fa(a.living)}</b> м² жилая</span>` : ""}</div><ul>${rows}</ul>
+      ${a.kind === "office" ? "" : "<p>Лоджии и балконы входят в общую площадь с коэффициентом 0,5.</p>"}${a.note ? `<p>${a.note}</p>` : ""}${flatNo(n, i) ? `<a class="hbtn" href="#flat-${flatNo(n, i)}">Подойти к двери</a>` : partOf(n, i).length ? `<p>По проекту это одна квартира, а дверей с номерами две. Как она разделена, на чертеже не показано.</p>${partOf(n, i).map(k => `<a class="hbtn" href="#flat-${k}">К двери ${k}</a>`).join(" ")}` : HD && HD.floors[n] ? "<p>Своей двери с номером на этаже нет: возможно, объединена с соседней квартирой.</p>" : ""}`;
     }
     if (card.dataset.k === String(show) + n) return;
     card.dataset.k = String(show) + n;
