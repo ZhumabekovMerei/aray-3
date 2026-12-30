@@ -260,15 +260,16 @@ function showFloor(n, dir) {
     const kv = t && !t.kind;
     $("#f-wl").textContent = kv || (t && t.apts.length) ? "Квартир" : "Окна";
     $("#f-win").textContent = kv || (t && t.apts.length) ? `${res.length}` : fl.mansard ? "круглые и слуховые окна" : "на 4 стороны";
-    if (HD && HD.floors[n] && res.length === (t ? t.apts.length : 0)) { $("#f-wl").textContent = "Квартир"; $("#f-win").textContent = HD.floors[n].flats.length; }      // сколько дверей с номерами на самом деле
+    if (HD && HD.floors[n] && HD.floors[n].flats.length && res.length === (t ? t.apts.length : 0)) { $("#f-wl").textContent = "Квартир"; $("#f-win").textContent = HD.floors[n].flats.length; }      // сколько дверей с номерами на самом деле
     $("#f-note").textContent = n === 15 ? "15 и 16 этажи соединены: квартиры здесь двухуровневые. На плане — проект, где на этой отметке был технический этаж. Чертежа самих квартир пока нет."
       : n === 16 ? "Верхний уровень квартир 15 этажа, вход в них с 15 этажа. Чертежа пока нет, показан контур по модели."
+      : n === 1 && HD && HD.floors[1] ? "Вестибюль со стойкой охраны и гостиной, отсюда проход к лифтам. Чертежа этажа пока нет, показан контур по модели."
       : t && t.kind === "empty" ? `Чертёж ${n} этажа пока не прислан — показаны стены, общие для этажей 3–14.`
       : n === 6 ? "Планировка как на 3 этаже: отдельного листа для 6 этажа в чертежах нет. " + tap("Наведите", "Нажмите") + " на квартиру — покажем комнаты и площади."
       : t ? tap("Наведите", "Нажмите") + " на квартиру — покажем комнаты и площади. План снят с рабочих чертежей, площади — по чертежу."
       : `Чертёж ${n} этажа пока не прислан. Показан контур этажа по модели.`;
     $("#f-up").disabled = n >= 16; $("#f-down").disabled = n <= 1;
-    const hb = $("#f-hall"), hn = n === 16 ? 15 : n; hb.hidden = !(HD && HD.floors[hn]); hb.href = "#" + (HL ? HL.main(hn) : "hall-" + hn); hb.querySelector("b").textContent = n === 16 ? "Войти с 15 этажа" : "Войти на этаж"; hb.querySelector("i").style.backgroundImage = hb.hidden ? "" : `url("img/halls/${hn}_hall.webp?v=${HD.v}")`;
+    const hb = $("#f-hall"), hn = n === 16 ? 15 : n; hb.hidden = !(HD && HD.floors[hn]); hb.href = "#" + (HL ? HL.main(hn) : "hall-" + hn); hb.querySelector("b").textContent = n === 16 ? "Войти с 15 этажа" : n === 1 ? "Войти в вестибюль" : "Войти на этаж"; hb.querySelector("span").lastChild.textContent = n === 1 ? "Обзор 360°, стойка и гостиная" : "Обзор 360°, лифты и двери квартир"; hb.querySelector("i").style.backgroundImage = hb.hidden ? "" : `url("img/halls/${hn}_hall.webp?v=${HD.v}")`;
     plan(n); if (!busy) locator(n); else setTimeout(() => { if (route === `floor-${n}` && !busy) locator(n); }, 2600);
   };
   if (!dir) return apply();
@@ -329,7 +330,7 @@ function plan(n) {
   el("line", {x1: -w / 2, x2: w / 2, y1: y0, y2: y0, class: "dim"}, g);
   for (const s of [-1, 1]) el("line", {x1: s * w / 2, x2: s * w / 2, y1: y0 - 0.5, y2: y0 + 0.5, class: "dim"}, g);
   el("text", {x: 0, y: y0 + 1.4, "text-anchor": "middle", class: "dimt"}, g).textContent = `${fmt(w)} м`;
-  const lab = [[0, -20.2, "ДВОР"], [0, 21.6, "УЛ. ӘЛІМХАН ЕРМЕКОВ"], [19.2, 0.4, "ПАНДУС"], [-19.4, 0.4, "ПРИСТРОЙКА"]];
+  const lab = [[0, -20.2, "ДВОР"], [0, n === 1 ? 23.6 : 21.6, "УЛ. ӘЛІМХАН ЕРМЕКОВ"], [19.2, 0.4, "ПАНДУС"], [-19.4, 0.4, "ПРИСТРОЙКА"]];
   for (const [x, y, t] of lab) el("text", {x, y, "text-anchor": "middle", class: "lbl"}, g).textContent = t;
   const c = el("g", {transform: `translate(19,-19) rotate(${M.north_offset_deg})`}, g);              // север
   el("circle", {r: 2.1, class: "gold"}, c); el("path", {d: "M0,-1.7 L0.55,0.4 L0,0 L-0.55,0.4Z", class: "goldf"}, c);
@@ -466,7 +467,7 @@ function sceneText(r) {
   const th = $("#sc-thumbs"); th.innerHTML = "";
   S.views.forEach((v, i) => { const b = document.createElement("button"); b.style.backgroundImage = `url("${thumb(v)}")`; b.title = "Сменить ракурс";
     b.onclick = () => setView(i); th.appendChild(b); });
-  $("#sc-plan").hidden = !S.plan;
+  $("#sc-plan").hidden = !S.plan; $("#sc-go").hidden = !(r === "lobby" && HD && HD.floors[1]);
 }
 function showScene(r) { sceneText(r); scImgs.forEach(i => i.classList.remove("on", "drift")); setView(0); }
 async function setView(i) {

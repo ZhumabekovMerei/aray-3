@@ -356,3 +356,5 @@ body.loading::before{opacity:1;transform:scaleX(.9);transition:transform 6s cubi
   .scene-card{left:18px;right:auto;bottom:12px;max-width:340px;gap:8px}.scene-card .eyebrow{display:none}.scene-card h2{font-size:32px}.scene-card p{font-size:12.5px;line-height:1.45}.scene-card .sc-note{font-size:10px}
   .park-plan{left:10px;right:10px;top:54px;bottom:8px;width:auto}
 }
+
+#sc-go[hidden]{display:none}#sc-go{margin:2px 0 14px}
